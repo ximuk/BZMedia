@@ -1,0 +1,69 @@
+<!doctype html><html lang="zh-CN" data-page="admin" data-state="default">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web 1280x800">
+<meta name="dsh-states" content="default:管理概览,error:接口错误重试,unauthorized:401 返回登录">
+<title>管理 · 白泽media</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css"></head><body>
+<div class="app-shell">
+<div class="app-main">
+<c-topbar active="admin"></c-topbar>
+<c-page-head title="管理" section="系统"></c-page-head>
+<main class="page">
+  <div class="hide-on-error hide-on-401">
+    <div class="admin-hero surface">
+      <div><div class="admin-kicker">服务状态</div><h2>本地媒体索引</h2><p>读取 config.toml 中配置的媒体库；重新扫描会重建内存索引，不影响媒体文件。</p></div>
+      <button class="btn btn-primary" type="button" data-action="rescan"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>重新扫描</button>
+    </div>
+    <div class="stat-grid">
+      <div class="surface stat-card"><span class="stat-label">媒体库</span><strong class="stat-value">2</strong><span class="stat-foot">电影库 · 剧集库</span></div>
+      <div class="surface stat-card"><span class="stat-label">已索引媒体</span><strong class="stat-value">6</strong><span class="stat-foot">4 部电影 · 2 集剧集</span></div>
+      <div class="surface stat-card"><span class="stat-label">服务版本</span><strong class="stat-value">0.1.0</strong><span class="stat-foot">Emby API 核心子集</span></div>
+    </div>
+    <section aria-labelledby="admin-lib-title" class="admin-section">
+      <div class="section-head"><div><h2 id="admin-lib-title">已配置媒体库</h2><span class="section-sub">路径仅用于服务器扫描，前端不显示宿主机目录</span></div></div>
+      <div class="surface lib-table">
+        <div class="lib-row lib-row-head"><span>库名称</span><span>类型</span><span>条目数</span><span>状态</span></div>
+        <div class="lib-row"><span class="lib-name">电影</span><span>电影</span><span class="num">4</span><span class="tag-ok">已索引</span></div>
+        <div class="lib-row"><span class="lib-name">剧集</span><span>剧集</span><span class="num">2</span><span class="tag-ok">已索引</span></div>
+      </div>
+    </section>
+    <section aria-labelledby="admin-act-title" class="admin-section">
+      <div class="section-head"><div><h2 id="admin-act-title">维护操作</h2><span class="section-sub">仅提供当前后端已支持的能力</span></div></div>
+      <div class="surface act-list">
+        <div class="act-row"><div><strong>重建媒体索引</strong><span>调用 POST /emby/System/Scan，重新读取已配置目录</span></div><button class="btn btn-secondary" type="button" data-action="rescan">立即扫描</button></div>
+        <div class="act-row"><div><strong>查看服务健康检查</strong><span>GET /health 返回服务在线状态</span></div><a class="btn btn-ghost" href="#health">检查</a></div>
+      </div>
+    </section>
+  </div>
+  <div class="only-error state-box" role="alert">
+    <div class="state-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 10v4m0 3h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+    <h3>无法获取管理信息</h3><p>系统信息或扫描请求失败，请确认 BZMedia 服务进程正在运行。</p>
+    <div class="state-actions"><button class="btn btn-primary" type="button" data-action="retry">重新加载</button><a class="btn btn-secondary" href="home.html">返回首页</a></div>
+  </div>
+  <div class="only-401 state-box" role="alert">
+    <div class="state-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="1.7"/></svg></div>
+    <h3>登录状态已失效</h3><p>管理接口返回 401，请重新登录以继续维护。</p>
+    <div class="state-actions"><a class="btn btn-primary" href="login.html">返回登录</a></div>
+  </div>
+</main></div></div>
+<style>
+  .admin-hero { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); padding: var(--space-6); margin-bottom: var(--space-5); background: linear-gradient(110deg, var(--surface-1), var(--surface-2)); }
+  .admin-kicker { font-size: var(--text-xs); color: var(--accent); letter-spacing: .08em; }
+  .admin-hero h2 { margin: var(--space-1) 0 var(--space-2); font-size: var(--text-xl); } .admin-hero p { margin: 0; max-width: 56ch; color: var(--text-muted); font-size: var(--text-base); }
+  .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin-bottom: var(--space-8); }
+  .stat-card { padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-1); }
+  .stat-label { font-size: var(--text-sm); color: var(--text-muted); } .stat-value { font-size: var(--text-2xl); font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .stat-foot { font-size: var(--text-xs); color: var(--text-dim); }
+  .admin-section { margin-bottom: var(--space-8); }
+  .lib-table { overflow: hidden; } .lib-row { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; align-items: center; gap: var(--space-4); min-height: 56px; padding: 0 var(--space-5); border-top: 1px solid var(--line); font-size: var(--text-base); }
+  .lib-row-head { min-height: 44px; border-top: 0; background: var(--surface-2); color: var(--text-muted); font-size: var(--text-sm); }
+  .lib-name { font-weight: 600; color: var(--text-primary); } .num { font-variant-numeric: tabular-nums; }
+  .tag-ok { display: inline-flex; width: fit-content; padding: 2px 10px; border-radius: var(--radius-pill); background: rgba(94,224,168,.14); color: var(--success); font-size: var(--text-xs); }
+  .act-list { padding: 0 var(--space-5); } .act-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 76px; border-top: 1px solid var(--line); } .act-row:first-child { border-top: 0; }
+  .act-row div { display: flex; flex-direction: column; gap: 2px; } .act-row strong { font-size: var(--text-base); font-weight: 600; } .act-row span { font-size: var(--text-sm); color: var(--text-muted); }
+@media (max-width: 900px) {
+  .admin-hero { flex-direction: column; align-items: flex-start; padding: var(--space-4); }
+  .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-2); } .stat-card { padding: var(--space-3); } .stat-value { font-size: var(--text-xl); } .stat-foot { display: none; }
+  .lib-row { grid-template-columns: 1.5fr .8fr .6fr 1fr; gap: var(--space-2); padding: 0 var(--space-3); font-size: var(--text-sm); }
+  .act-row { flex-direction: column; align-items: flex-start; padding: var(--space-3) 0; }
+}
+</style></body></html>

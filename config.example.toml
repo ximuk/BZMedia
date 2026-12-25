@@ -1,0 +1,35 @@
+# 复制本文件为 config.toml 后按需修改；config.toml 已被 .gitignore 忽略。
+# 启动优先级：--config <PATH> > BZMEDIA_CONFIG > ./config.toml
+
+[server]
+host = "127.0.0.1"
+port = 8080
+web_dir = "web/dist"
+# 管理端静态产物目录（构建 admin/ 后由后端托管于 /admin）
+admin_dir = "admin/dist"
+# 扫描历史、播放记录与本地账号的持久化目录
+data_dir = "data"
+# 每个账号最多保留的扫描任务历史与播放记录条数（范围 1..=10000）
+max_scan_history = 200
+max_playback_history = 1000
+
+[auth]
+# 初始管理员账号；启动后会同步到 data/state.json，之后可在管理端增删改
+username = "admin"
+password = ""
+# 可选：留空时仅接受登录接口下发的 AccessToken
+api_key = ""
+
+[[libraries]]
+name = "电影"
+kind = "movie"
+path = "./media/movies"
+
+[[libraries]]
+name = "剧集"
+kind = "tv"
+path = "./media/tv"
+
+# 可选：自定义可扫描的视频扩展名（不区分大小写）
+# [scan]
+# extensions = ["mp4", "mkv", "webm", "avi", "mov", "m4v", "ts"]

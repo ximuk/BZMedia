@@ -1,0 +1,51 @@
+{
+  "screens": {
+    "home.html": {
+      "original": {
+        "kind": "web",
+        "size": "1280x800"
+      }
+    },
+    "library.html": {
+      "original": {
+        "kind": "web",
+        "size": "1280x800"
+      }
+    },
+    "favorites.html": {
+      "original": {
+        "kind": "web",
+        "size": "1280x800"
+      }
+    },
+    "search.html": {
+      "original": {
+        "kind": "web",
+        "size": "1280x800"
+      }
+    },
+    "admin.html": {
+      "original": {
+        "kind": "web",
+        "size": "1280x800"
+      }
+    },
+    "login.html": {
+      "original": {
+        "kind": "web",
+        "size": "1280x800"
+      }
+    },
+    "history.html": {
+      "original": {
+        "kind": "web",
+        "size": "1280x800"
+      }
+    }
+  },
+  "devices": [
+    "1280x800",
+    "390x844"
+  ],
+  "format": "dsh-design-studio/page-settings@1"
+}

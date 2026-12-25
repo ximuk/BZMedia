@@ -1,0 +1,43 @@
+use serde::Serialize;
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ItemKind {
+    Movie,
+    Episode,
+}
+
+/// 媒体条目的内部视图；转换为 Emby DTO 时不暴露宿主机路径。
+#[derive(Debug, Clone, Serialize)]
+pub struct MediaItem {
+    pub id: String,
+    pub library_id: String,
+    pub library_name: String,
+    pub kind: ItemKind,
+    pub title: String,
+    pub series_name: Option<String>,
+    pub year: Option<u32>,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    pub file_name: String,
+    pub container: String,
+    pub size: u64,
+    pub has_poster: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LibraryInfo {
+    pub id: String,
+    pub name: String,
+    pub kind: crate::config::LibraryKind,
+    pub item_count: usize,
+}
+
+/// 索引内部条目，携带实际文件路径供流式播放使用。
+#[derive(Debug, Clone)]
+pub struct IndexedItem {
+    pub item: MediaItem,
+    pub path: PathBuf,
+    pub poster_path: Option<PathBuf>,
+}

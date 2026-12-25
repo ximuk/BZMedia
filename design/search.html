@@ -1,0 +1,53 @@
+<!doctype html><html lang="zh-CN" data-page="search" data-state="default">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web 1280x800">
+<meta name="dsh-states" content="default:搜索结果,noresult:无结果,error:接口错误重试,unauthorized:401 返回登录">
+<title>搜索 · 白泽media</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css"></head><body>
+<div class="app-shell">
+<div class="app-main">
+<c-topbar active="search"></c-topbar>
+<c-page-head title="搜索" section="发现"></c-page-head>
+<main class="page">
+  <div class="search-bar hide-on-401">
+    <svg class="search-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" stroke-width="1.7"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+    <input id="q" type="search" aria-label="搜索媒体" value="不存在的影片" placeholder="输入片名、剧集名或文件名关键词…" autocomplete="off">
+    <button class="btn btn-primary" type="button">搜索</button>
+  </div>
+  <div class="search-filters hide-on-error hide-on-noresult hide-on-401">
+    <div class="chip-row" role="group" aria-label="类型筛选"><a class="chip active" href="#all" aria-current="true">全部类型</a><a class="chip" href="#movie">电影</a><a class="chip" href="#episode">剧集</a></div>
+    <div class="chip-row" role="group" aria-label="媒体库筛选"><a class="chip active" href="#all" aria-current="true">全部媒体库</a><a class="chip" href="#movies">电影库</a><a class="chip" href="#tv">剧集库</a></div>
+  </div>
+  <div class="only-default hide-on-noresult">
+    <div class="section-head"><div><h2>搜索结果</h2><span class="section-sub">关键词「星海」· 2 条结果</span></div></div>
+    <div class="card-grid">
+      <c-media-card title="星海拾光" meta="2024 · 电影" badge="电影"></c-media-card>
+      <c-media-card title="星海边缘" meta="S01E02 · 剧集" badge="剧集"></c-media-card>
+    </div>
+  </div>
+  <div class="only-noresult state-box" role="status">
+    <div class="state-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" stroke-width="1.7"/><path d="m15.5 15.5 5 5M8 10.5h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></div>
+    <h3>没有找到匹配的媒体</h3><p>当前 Emby 搜索按文件名匹配，可尝试更短的关键词，或先重新扫描媒体库。</p>
+    <div class="suggestions"><span>推荐试试：</span><a class="chip" href="#q=星海">星海</a><a class="chip" href="#q=云岫">云岫</a><a class="chip" href="#q=S01">S01</a></div>
+    <div class="state-actions"><button class="btn btn-primary" type="button" data-action="rescan">重新扫描</button><a class="btn btn-secondary" href="library.html?lib=movies">浏览全部媒体</a></div>
+  </div>
+  <div class="only-error state-box" role="alert">
+    <div class="state-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 10v4m0 3h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+    <h3>搜索请求失败</h3><p>无法连接 /emby/Items?SearchTerm=…，请检查服务后重试。</p>
+    <div class="state-actions"><button class="btn btn-primary" type="button" data-action="retry">重试搜索</button><a class="btn btn-secondary" href="home.html">返回首页</a></div>
+  </div>
+  <div class="only-401 state-box" role="alert">
+    <div class="state-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="1.7"/></svg></div>
+    <h3>登录状态已失效</h3><p>搜索接口返回 401，请重新登录。</p>
+    <div class="state-actions"><a class="btn btn-primary" href="login.html">返回登录</a></div>
+  </div>
+</main></div></div>
+<style>
+  .search-bar { display: flex; align-items: center; gap: var(--space-3); min-height: 56px; padding: var(--space-2) var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-1); }
+  .search-bar:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .search-icon { color: var(--accent); flex: none; }
+  .search-bar input { flex: 1; min-width: 0; min-height: 44px; border: 0; background: transparent; color: var(--text-primary); font-size: var(--text-md); outline: none; }
+  .search-bar input::placeholder { color: var(--text-dim); }
+  .search-filters { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-5) 0 var(--space-6); }
+  .suggestions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); justify-content: center; margin: -8px 0 var(--space-5); font-size: var(--text-sm); color: var(--text-muted); }
+</style></body></html>

@@ -1,0 +1,87 @@
+<!doctype html><html lang="zh-CN" data-page="home" data-state="default">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web 1280x800">
+<meta name="dsh-states" content="default:有媒体,empty:0 视频空态,error:接口错误重试,unauthorized:401 返回登录">
+<title>发现首页 · 白泽media</title>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="app.css"></head><body>
+<div class="app-shell">
+<div class="app-main">
+<c-topbar active="home"></c-topbar>
+<c-page-head title="发现首页" section="发现"></c-page-head>
+<main class="page">
+  <div class="state-wrap hide-on-error hide-on-empty hide-on-401">
+    <section class="hero" aria-label="随机精选">
+      <div class="hero-cloud" aria-hidden="true"><svg width="520" height="360" viewBox="0 0 520 360" fill="none"><path d="M-20 250c60-95 118-75 160-20 38-110 104-155 178-174-28 82-68 144-126 190 38-5 75 10 112 43-92 24-176 7-234-34-36 38-68 52-90 45Z" stroke="#38d6e8" class="cloud-path" stroke-width="1.6"/><circle cx="392" cy="72" r="34" stroke="#e6bd75" class="cloud-ring" stroke-width="1.2"/><path d="M-10 290c70-40 130-28 184 10 26-70 76-112 146-136-22 60-56 106-104 138 30-4 60 6 88 26-72 18-138 6-186-24-32 26-62 36-86 30Z" stroke="#e6bd75" stroke-opacity=".14" stroke-width="1"/><circle cx="452" cy="118" r="2" fill="#e6bd75" fill-opacity=".5"/><circle cx="332" cy="58" r="1.5" fill="#38d6e8" fill-opacity=".6"/></svg></div>
+      <div class="hero-copy">
+        <div class="hero-kicker"><span class="hero-spark"></span>随机精选 · 来自本地媒体库</div>
+        <h2 class="hero-title">星海拾光</h2>
+        <div class="hero-chip-row"><span class="hero-chip">2024</span><span class="hero-chip">电影</span><span class="hero-chip">电影库</span><span class="hero-chip">1.8 GB</span></div>
+        <p class="hero-desc">从本地已索引媒体中随机展示，封面与基础元信息直接来自 Emby API；点击「查看详情」进入详情后再播放。</p>
+        <div class="hero-actions"><a class="btn btn-primary" href="#play"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>播放</a><a class="btn btn-secondary" href="#detail">查看详情</a></div>
+      </div>
+      <div class="hero-controls"><button class="hero-arrow" type="button" aria-label="上一条精选">‹</button><div class="hero-dots" role="tablist" aria-label="精选切换"><button class="hero-dot" type="button" aria-label="第 1 条" aria-selected="true"></button><button class="hero-dot" type="button" aria-label="第 2 条" aria-selected="false"></button><button class="hero-dot" type="button" aria-label="第 3 条" aria-selected="false"></button><button class="hero-dot" type="button" aria-label="第 4 条" aria-selected="false"></button></div><button class="hero-arrow" type="button" aria-label="下一条精选">›</button></div>
+    </section>
+    <section class="library-block" aria-labelledby="sec-movies">
+      <div class="section-head"><div><h2 id="sec-movies">电影</h2><span class="section-sub">电影库 · 4 部</span></div><a class="section-link" href="library.html?lib=movies">完整列表 <span aria-hidden="true">→</span></a></div>
+      <div class="card-grid">
+        <c-media-card title="星海拾光" meta="2024 · 电影" badge="电影"></c-media-card>
+        <c-media-card title="云岫纪事" meta="2023 · 电影" badge="电影"></c-media-card>
+        <c-media-card title="长夜灯塔" meta="2022 · 电影" badge="电影"></c-media-card>
+        <c-media-card title="白泽行旅" meta="2021 · 电影" badge="电影"></c-media-card>
+      </div>
+    </section>
+    <section class="library-block" aria-labelledby="sec-tv">
+      <div class="section-head"><div><h2 id="sec-tv">剧集</h2><span class="section-sub">剧集库 · 2 部</span></div><a class="section-link" href="library.html?lib=tv">完整列表 <span aria-hidden="true">→</span></a></div>
+      <div class="card-grid">
+        <c-media-card title="山海微光" meta="S01E01 · 剧集" badge="剧集"></c-media-card>
+        <c-media-card title="风起云台" meta="S02E03 · 剧集" badge="剧集"></c-media-card>
+      </div>
+    </section>
+    <div class="only-empty state-box" role="status">
+      <div class="state-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M3 16l5-4 4 3 3-2 6 4" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg></div>
+      <h3>媒体库还没有视频</h3><p>在 config.toml 中配置电影或剧集目录，然后点击「重新扫描」建立索引。</p>
+      <div class="state-actions"><button class="btn btn-primary" type="button" data-action="rescan">重新扫描</button><a class="btn btn-secondary" href="admin.html">查看库配置</a></div>
+    </div>
+  </div>
+  <div class="only-error state-box" role="alert">
+    <div class="state-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 10v4m0 3h.01" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></div>
+    <h3>无法加载媒体库</h3><p>请求 /emby/Items 失败或服务暂时不可达，请检查服务状态后重试。</p>
+    <div class="state-actions"><button class="btn btn-primary" type="button" data-action="retry">重新加载</button><a class="btn btn-secondary" href="admin.html">服务状态</a></div>
+  </div>
+  <div class="only-401 state-box" role="alert">
+    <div class="state-icon"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="4" y="10" width="16" height="10" rx="2" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 0 1 8 0v3" stroke="currentColor" stroke-width="1.7"/></svg></div>
+    <h3>登录状态已失效</h3><p>会话返回 401，请重新登录以继续访问个人媒体库。</p>
+    <div class="state-actions"><a class="btn btn-primary" href="login.html">返回登录</a></div>
+  </div>
+</main></div></div>
+<style>
+  .state-wrap { display: block; }
+  .hero { position: relative; isolation: isolate; overflow: hidden; min-height: 380px; display: flex; flex-direction: column; justify-content: flex-end; padding: var(--space-8); border: 1px solid var(--line-strong); border-radius: var(--radius-xl); background: linear-gradient(105deg, #0b1c30 0%, #102b42 52%, #173c50 100%); box-shadow: var(--shadow-md), inset 0 1px 0 rgba(230,189,117,.22); margin-bottom: var(--space-10); }
+  .hero::before { content: ""; position: absolute; inset: 0; z-index: -3; background: radial-gradient(58% 92% at 76% 18%, var(--aurora-cyan), transparent 68%), radial-gradient(46% 76% at 96% 86%, var(--aurora-gold), transparent 70%); animation: hero-breathe 9s var(--ease) infinite alternate; }
+  .hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(5,13,24,.94) 0%, rgba(5,13,24,.62) 46%, rgba(5,13,24,.08) 100%), linear-gradient(0deg, rgba(5,13,24,.82), transparent 58%); }
+  @keyframes hero-breathe { from { opacity: .72; } to { opacity: 1; } }
+  .hero-cloud { position: absolute; right: 0; top: 0; z-index: -2; opacity: .95; }
+  .hero-cloud .cloud-path { stroke-opacity: var(--cloud-stroke); }
+  .hero-cloud .cloud-ring { stroke-opacity: .42; }
+  .hero-kicker { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-sm); color: var(--accent-strong); letter-spacing: .08em; }
+  .hero-spark { width: 8px; height: 8px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 4px var(--gold-soft); }
+  .hero-title { margin: var(--space-3) 0; text-shadow: 0 2px 24px rgba(5,13,24,.6); font-size: clamp(32px, 4vw, 40px); line-height: 1.25; font-weight: 700; letter-spacing: -.02em; text-wrap: balance; }
+  .hero-chip-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
+  .hero-chip { padding: 2px 10px; border-radius: var(--radius-pill); border: 1px solid var(--line-strong); background: rgba(5,13,24,.6); color: var(--text-secondary); font-size: var(--text-xs); line-height: 20px; font-variant-numeric: tabular-nums; }
+  .hero-desc { margin: 0 0 var(--space-5); max-width: 56ch; font-size: var(--text-base); color: var(--text-secondary); }
+  .hero-actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+  .hero-controls { position: absolute; right: var(--space-6); bottom: var(--space-6); display: flex; align-items: center; gap: var(--space-2); }
+  .hero-arrow { width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: 50%; background: rgba(5,13,24,.68); color: var(--text-primary); font-size: var(--text-xl); line-height: 1; }
+  .hero-arrow:hover { background: var(--surface-3); }
+  .hero-dots { display: flex; align-items: center; }
+  .hero-dot { position: relative; width: 24px; height: 44px; border: 0; background: transparent; cursor: pointer; }
+  .hero-dot::after { content: ""; position: absolute; left: 7px; top: 18px; width: 10px; height: 8px; border-radius: 4px; background: rgba(242,247,255,.4); transition: width var(--dur-mid) var(--ease), background-color var(--dur-mid) var(--ease); }
+  .hero-dot[aria-selected="true"]::after { width: 20px; left: 2px; background: var(--accent); }
+  .library-block { margin-bottom: var(--space-10); }
+@media (max-width: 900px) {
+  .hero { min-height: 330px; padding: var(--space-5); margin-bottom: var(--space-8); }
+  .hero-title { font-size: 32px; } .hero-controls { position: static; margin-top: var(--space-4); justify-content: flex-end; }
+  .hero-arrow { width: 44px; height: 44px; } .hero-desc { display: none; }
+  .library-block { margin-bottom: var(--space-8); }
+}
+</style></body></html>

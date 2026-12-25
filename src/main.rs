@@ -1,0 +1,80 @@
+mod config;
+mod error;
+mod id;
+mod media;
+mod server;
+mod state;
+
+use crate::{config::Config, media::MediaIndex};
+use std::sync::{Arc, RwLock};
+
+#[tokio::main]
+async fn main() {
+    let config_path = config::config_path_from_args();
+    let config = match Config::load(&config_path) {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("[error] {err}");
+            eprintln!("提示：请先复制 config.example.toml 为 config.toml，并配置媒体库目录");
+            std::process::exit(1);
+        }
+    };
+
+    let index = MediaIndex::scan(&config);
+    let total: usize = index.all_items().count();
+    println!(
+        "BZMedia 已索引 {} 个媒体库，共 {total} 个媒体文件",
+        config.libraries.len()
+    );
+
+    let addr = format!("{}:{}", config.server.host, config.server.port);
+    let listener = match tokio::net::TcpListener::bind(&addr).await {
+        Ok(listener) => listener,
+        Err(err) => {
+            eprintln!("[error] 无法监听 {addr}: {err}");
+            std::process::exit(1);
+        }
+    };
+    println!("服务已启动：http://{addr}（Emby API：http://{addr}/emby）");
+
+    let all_library_ids = index
+        .library_info()
+        .into_iter()
+        .map(|l| l.id)
+        .collect::<Vec<_>>();
+    let mut config = config;
+    let runtime = match state::RuntimeState::load(
+        &config.server.data_dir,
+        &config.auth,
+        &all_library_ids,
+        config.server.max_scan_history,
+        config.server.max_playback_history,
+    ) {
+        Ok(runtime) => runtime,
+        Err(err) => {
+            eprintln!("[error] {err}");
+            std::process::exit(1);
+        }
+    };
+    if let Err(err) = runtime.sync_auth_config(&mut config.auth) {
+        eprintln!("[error] {err}");
+        std::process::exit(1);
+    }
+    let state = Arc::new(server::AppState {
+        config,
+        index: RwLock::new(index),
+        runtime,
+    });
+    if let Err(err) = axum::serve(listener, server::router(state))
+        .with_graceful_shutdown(shutdown_signal())
+        .await
+    {
+        eprintln!("[error] 服务异常退出：{err}");
+        std::process::exit(1);
+    }
+}
+
+async fn shutdown_signal() {
+    let _ = tokio::signal::ctrl_c().await;
+    println!("\n正在停止 BZMedia...");
+}

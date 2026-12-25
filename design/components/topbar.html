@@ -1,0 +1,46 @@
+<header class="shell-topbar">
+  <a class="tb-brand" href="home.html" aria-label="白泽media 首页"><span class="tb-mark" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 28 28" fill="none"><path d="M5 18c3-5 6-4 8-1 2-6 6-9 10-10-2 5-4 8-7 10 2 0 4 1 6 3-4 1-7 0-9-2-2 3-5 4-8 0Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><circle cx="19" cy="9" r="1.4" fill="currentColor"/></svg></span><span class="tb-name">白泽media</span></a>
+  <nav class="tb-nav" aria-label="主导航" data-active="{{active | home}}">
+    <a class="tb-link" href="home.html" data-nav="home">首页</a>
+    <a class="tb-link" href="library.html?lib=movies" data-nav="library">媒体库</a>
+    <a class="tb-link" href="favorites.html" data-nav="favorites">收藏</a>
+    <a class="tb-link" href="history.html" data-nav="history">历史</a>
+    <a class="tb-link" href="search.html" data-nav="search">搜索</a>
+    <a class="tb-link" href="admin.html" data-nav="admin">管理</a>
+  </nav>
+  <div class="tb-actions">
+    <a class="tb-search" href="search.html" aria-label="搜索媒体"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" stroke="currentColor" stroke-width="1.7"/><path d="m15.5 15.5 5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg><span>搜索片名、剧集…</span><kbd>/</kbd></a>
+    <button class="btn btn-secondary tb-rescan" type="button" data-action="rescan"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>重新扫描</span></button>
+    <span class="tb-user" title="本地管理员"><span class="tb-avatar">A</span><span>admin</span></span>
+  </div>
+</header>
+<style>
+  .shell-topbar { display: flex; align-items: center; gap: var(--space-6); min-height: var(--topbar-h); padding: 0 var(--space-6); border-bottom: 1px solid var(--line-strong); background: var(--surface-glass); backdrop-filter: blur(12px); position: sticky; top: 0; z-index: 20; }
+  .shell-topbar .tb-brand { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 44px; text-decoration: none; color: var(--text-primary); flex: none; }
+  .shell-topbar .tb-mark { display: grid; place-items: center; width: 32px; height: 32px; color: var(--accent); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: linear-gradient(145deg, rgba(56,214,232,.16), rgba(230,189,117,.08)); }
+  .shell-topbar .tb-name { font-size: var(--text-md); font-weight: 600; white-space: nowrap; letter-spacing: -.02em; }
+  .shell-topbar .tb-nav { display: flex; align-items: center; gap: var(--space-1); height: 100%; flex: none; }
+  .shell-topbar .tb-link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 var(--space-4); border-radius: var(--radius-sm); color: #c5d8f0; text-decoration: none; font-size: var(--text-base); font-weight: 500; white-space: nowrap; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+  .shell-topbar .tb-link:hover { color: var(--text-primary); background: var(--surface-1); }
+  .shell-topbar .tb-link:focus-visible, .shell-topbar .tb-brand:focus-visible, .shell-topbar .tb-search:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .shell-topbar .tb-actions { display: flex; align-items: center; gap: var(--space-3); margin-left: auto; min-width: 0; }
+  .shell-topbar .tb-search { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 200px; min-height: 40px; padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg-deep); color: var(--text-muted); text-decoration: none; font-size: var(--text-sm); white-space: nowrap; }
+  .shell-topbar .tb-search:hover { border-color: var(--line-strong); color: var(--text-secondary); }
+  .shell-topbar .tb-search kbd { margin-left: auto; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; font-size: var(--text-xs); }
+  .shell-topbar .tb-user { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-base); color: var(--text-secondary); white-space: nowrap; }
+  .shell-topbar .tb-avatar { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; border: 1px solid var(--line-strong); }
+  .shell-topbar .tb-nav[data-active="home"] .tb-link[data-nav="home"], .shell-topbar .tb-nav[data-active="library"] .tb-link[data-nav="library"], .shell-topbar .tb-nav[data-active="favorites"] .tb-link[data-nav="favorites"], .shell-topbar .tb-nav[data-active="history"] .tb-link[data-nav="history"], .shell-topbar .tb-nav[data-active="search"] .tb-link[data-nav="search"], .shell-topbar .tb-nav[data-active="admin"] .tb-link[data-nav="admin"] { color: var(--accent-strong); background: var(--accent-soft); box-shadow: inset 0 -2px 0 var(--accent); }
+  @media (max-width: 1140px) { .shell-topbar .tb-search, .shell-topbar .tb-user span:last-child { display: none; } }
+  @media (max-width: 900px) {
+    .shell-topbar { flex-wrap: wrap; gap: 0; padding: 0 var(--space-3); min-height: 0; }
+    .shell-topbar .tb-brand { min-height: 56px; flex: none; }
+    .shell-topbar .tb-brand .tb-name { display: none; }
+    .shell-topbar .tb-actions { margin-left: auto; flex: none; }
+    .shell-topbar .tb-user { display: none; }
+    .shell-topbar .tb-rescan { min-width: 44px; width: 44px; height: 44px; padding: 0; }
+    .shell-topbar .tb-rescan span { display: none; }
+    .shell-topbar .tb-nav { order: 3; flex: 0 0 100%; width: 100%; max-width: 100%; min-width: 0; height: 48px; overflow-x: auto; overflow-y: hidden; gap: var(--space-1); border-top: 1px solid var(--line); scrollbar-width: none; }
+    .shell-topbar .tb-nav::-webkit-scrollbar { display: none; }
+    .shell-topbar .tb-link { min-height: 44px; padding: 0 var(--space-3); flex: 0 0 auto; white-space: nowrap; }
+  }
+</style>

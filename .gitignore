@@ -1,0 +1,17 @@
+/target/
+/config.toml
+/media/
+/data/
+/output/
+*.log
+/web/node_modules/
+/web/dist/
+/admin/node_modules/
+/admin/dist/
+/temp/
+
+# 编辑器与系统文件
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,0 +1,129 @@
+
+/* 设计套系三套外观（素宣 / 星图 / 夜卷） */
+:root {
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-md: 16px; --text-lg: 20px; --text-xl: 24px; --text-2xl: 32px; --text-hero: 40px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px; --radius-xl: 16px; --radius-pill: 999px;
+  --bg-base: #f7f4ec; --bg-deep: #efe9dc; --surface-1: #fffdf8; --surface-2: #f2eee3; --surface-3: #e7e5d8;
+  --surface-glass: rgba(255, 253, 248, 0.92); --surface-hover: #e4ebe4;
+  --line: rgba(26, 54, 48, 0.14); --line-strong: rgba(26, 54, 48, 0.28);
+  --text-primary: #15302b; --text-secondary: #2c4a43; --text-muted: #4a625a; --text-dim: #62776f;
+  --accent: #1d6a62; --accent-strong: #154f49; --accent-soft: rgba(31, 106, 99, 0.10); --accent-ink: #f7f4ec;
+  --gold: #8a6429; --gold-soft: rgba(196, 158, 92, 0.16);
+  --jade: #6ca99c; --jade-soft: rgba(108, 169, 156, 0.18);
+  --vermilion: #9e4834; --vermilion-solid: #b45943; --vermilion-soft: rgba(158, 72, 52, 0.10);
+  --success: #1f6a52; --warning: #8a5a12; --danger: #a3382c; --danger-soft: rgba(163, 56, 44, 0.10);
+  --focus: #15302b; --poster-ratio: 2 / 3; --shadow-sm: 0 2px 10px rgba(21, 48, 43, 0.07); --shadow-md: 0 12px 32px rgba(21, 48, 43, 0.11);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1); --dur-fast: 120ms; --dur-mid: 220ms; --dur-sheet: 300ms;
+  --sidebar-w: 232px; --topbar-h: 64px; --bottombar-h: 64px; --content-max: 1440px;
+  --aurora-jade: rgba(108, 169, 156, 0.18); --aurora-paper: rgba(196, 158, 92, 0.14); --cloud-stroke: 0.56; --card-lift: translateY(-3px);
+}
+@media (prefers-reduced-motion: reduce) { :root { --dur-fast: 1ms; --dur-mid: 1ms; --dur-sheet: 1ms; } }
+/* 三套外观语义令牌：默认素宣；星图与宣纸夜卷保留各自原稿视觉 */
+html[data-theme="star"] {
+  --font-sans: "Inter", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Inter", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-md: 16px; --text-lg: 20px; --text-xl: 24px; --text-2xl: 32px; --text-hero: 40px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+  --radius-sm: 8px; --radius-md: 12px; --radius-lg: 16px; --radius-xl: 20px; --radius-pill: 999px;
+  --bg-base: #07111f; --bg-deep: #050d18; --surface-1: #0d1b2e; --surface-2: #13263e; --surface-3: #1a3350;
+  --surface-glass: rgba(13, 27, 46, 0.86); --surface-hover: #1b3655;
+  --line: rgba(148, 198, 255, 0.14); --line-strong: rgba(148, 198, 255, 0.28);
+  --text-primary: #f2f7ff; --text-secondary: #c5d8f0; --text-muted: #9ab4d4; --text-dim: #7f9bbc;
+  --accent: #38d6e8; --accent-strong: #62e4f2; --accent-soft: rgba(56, 214, 232, 0.14); --accent-ink: #04212b;
+  --gold: #e6bd75; --gold-soft: rgba(230, 189, 117, 0.14);
+  --success: #5ee0a8; --warning: #f3c66b; --danger: #ff8a94; --danger-soft: rgba(255, 138, 148, 0.14);
+  --focus: #ffffff; --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25); --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.36);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1); --dur-fast: 120ms; --dur-mid: 220ms; --dur-sheet: 300ms;
+  --sidebar-w: 232px; --topbar-h: 64px; --bottombar-h: 64px; --content-max: 1440px;
+  --aurora-cyan: rgba(56, 214, 232, 0.28); --aurora-gold: rgba(230, 189, 117, 0.18); --cloud-stroke: 0.42; --card-lift: translateY(-3px);
+  --poster-ratio: 2 / 3; --hero-bg: linear-gradient(105deg, #0b1c30 0%, #102b42 52%, #173c50 100%); --hero-after: linear-gradient(90deg, rgba(5,13,24,.94) 0%, rgba(5,13,24,.62) 46%, rgba(5,13,24,.08) 100%), linear-gradient(0deg, rgba(5,13,24,.82), transparent 58%); --hero-border: rgba(230,189,117,.22); --hero-text-shadow: 0 2px 24px rgba(5,13,24,.6); --hero-chip-bg: rgba(5,13,24,.6); --hero-arrow-bg: rgba(5,13,24,.68); --hero-dot-off: rgba(242,247,255,.4); --hero-dot-on: var(--accent); --hero-kicker: var(--accent-strong);
+}
+@media (prefers-reduced-motion: reduce) { html[data-theme="star"] { --dur-fast: 1ms; --dur-mid: 1ms; --dur-sheet: 1ms; } }
+html[data-theme="night"] {
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Noto Serif CJK SC", "Source Han Serif SC", "Microsoft YaHei", system-ui, serif;
+  --font-display: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-md: 16px; --text-lg: 20px; --text-xl: 24px; --text-2xl: 32px; --text-hero: 40px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px; --radius-xl: 16px; --radius-pill: 999px;
+  --bg-base: #0b1210; --bg-deep: #070d0b; --surface-1: #121b18; --surface-2: #192520; --surface-3: #22312b;
+  --surface-glass: rgba(18, 27, 24, 0.88); --surface-hover: #2a3b33;
+  --line: rgba(217, 195, 150, 0.16); --line-strong: rgba(217, 195, 150, 0.34);
+  --text-primary: #f6f0e2; --text-secondary: #dcd1b8; --text-muted: #b7ab90; --text-dim: #948974;
+  --accent: #d9c396; --accent-strong: #ead9b4; --accent-soft: rgba(217, 195, 150, 0.14); --accent-ink: #141a16;
+  --gold: #d9c396; --gold-soft: rgba(217, 195, 150, 0.16);
+  --vermilion: #9e4834; --vermilion-solid: #b45943; --vermilion-soft: rgba(201, 111, 90, 0.18);
+  --success: #79c99e; --warning: #e6b86a; --danger: #f09482; --danger-soft: rgba(240, 148, 130, 0.14);
+  --focus: #f6f0e2; --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.30); --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1); --dur-fast: 120ms; --dur-mid: 220ms; --dur-sheet: 300ms;
+  --sidebar-w: 232px; --topbar-h: 64px; --bottombar-h: 64px; --content-max: 1440px;
+  --aurora-jade: rgba(121, 201, 158, 0.14); --aurora-paper: rgba(217, 195, 150, 0.16); --cloud-stroke: 0.42; --card-lift: translateY(-3px);
+  --poster-ratio: 2 / 3; --hero-bg: linear-gradient(105deg, #101a16 0%, #17251f 54%, #223129 100%); --hero-after: linear-gradient(90deg, rgba(7,13,11,.94) 0%, rgba(7,13,11,.68) 48%, rgba(7,13,11,.14) 100%), linear-gradient(0deg, rgba(7,13,11,.88), transparent 60%); --hero-border: rgba(217,195,150,.24); --hero-text-shadow: 0 2px 24px rgba(7,13,11,.65); --hero-chip-bg: rgba(7,13,11,.6); --hero-arrow-bg: rgba(7,13,11,.72); --hero-dot-off: rgba(246,240,226,.4); --hero-dot-on: var(--vermilion-solid); --hero-kicker: var(--gold);
+}
+@media (prefers-reduced-motion: reduce) { html[data-theme="night"] { --dur-fast: 1ms; --dur-mid: 1ms; --dur-sheet: 1ms; } }
+
+html[data-theme="plain"] {
+  --font-sans: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --font-display: "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", serif;
+  --text-xs: 12px; --text-sm: 13px; --text-base: 14px; --text-md: 16px; --text-lg: 20px; --text-xl: 24px; --text-2xl: 32px; --text-hero: 40px;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px; --space-12: 48px;
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px; --radius-xl: 16px; --radius-pill: 999px;
+  --bg-base: #f7f4ec; --bg-deep: #efe9dc; --surface-1: #fffdf8; --surface-2: #f2eee3; --surface-3: #e7e5d8;
+  --surface-glass: rgba(255, 253, 248, 0.92); --surface-hover: #e4ebe4;
+  --line: rgba(26, 54, 48, 0.14); --line-strong: rgba(26, 54, 48, 0.28);
+  --text-primary: #15302b; --text-secondary: #2c4a43; --text-muted: #4a625a; --text-dim: #62776f;
+  --accent: #1d6a62; --accent-strong: #154f49; --accent-soft: rgba(31, 106, 99, 0.10); --accent-ink: #f7f4ec;
+  --gold: #8a6429; --gold-soft: rgba(196, 158, 92, 0.16);
+  --jade: #6ca99c; --jade-soft: rgba(108, 169, 156, 0.18);
+  --vermilion: #9e4834; --vermilion-solid: #b45943; --vermilion-soft: rgba(158, 72, 52, 0.10);
+  --success: #1f6a52; --warning: #8a5a12; --danger: #a3382c; --danger-soft: rgba(163, 56, 44, 0.10);
+  --focus: #15302b; --poster-ratio: 2 / 3; --shadow-sm: 0 2px 10px rgba(21, 48, 43, 0.07); --shadow-md: 0 12px 32px rgba(21, 48, 43, 0.11);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1); --dur-fast: 120ms; --dur-mid: 220ms; --dur-sheet: 300ms;
+  --sidebar-w: 232px; --topbar-h: 64px; --bottombar-h: 64px; --content-max: 1440px;
+  --aurora-jade: rgba(108, 169, 156, 0.18); --aurora-paper: rgba(196, 158, 92, 0.14); --cloud-stroke: 0.56; --card-lift: translateY(-3px);
+}
+@media (prefers-reduced-motion: reduce) { html[data-theme="plain"] { --dur-fast: 1ms; --dur-mid: 1ms; --dur-sheet: 1ms; } }
+
+
+/* 主题专属 Hero 云纹与卷轴细节 */
+html[data-theme="plain"] .hero-cloud .cloud-path { stroke: #8a6429; }
+html[data-theme="plain"] .hero-scroll { border-color: rgba(155,116,54,.28); }
+html[data-theme="star"] .hero-cloud .cloud-path { stroke: #38d6e8; }
+html[data-theme="star"] .hero-cloud .cloud-ring { stroke: #e6bd75; }
+html[data-theme="star"] .hero-scroll { border-color: rgba(56,214,232,.28); background: none; }
+html[data-theme="night"] .hero-cloud .cloud-path { stroke: #d9c396; }
+html[data-theme="night"] .hero-cloud .cloud-ring { stroke: #d9c396; }
+html[data-theme="night"] .hero-scroll { border-color: rgba(217,195,150,.22); background: none; }
+
+/* 海报占位与瑞兽线描主题色 */
+html[data-theme="plain"] { --chip-bg: rgba(247,244,236,.86); --poster-fallback-a: #e8f0e8; --poster-fallback-b: #d6e6dc; --poster-ink: #8a6429; --poster-seal: #9e4834; --poster-shade: rgba(21,48,43,.16); --hero-beast: #8a6429; }
+html[data-theme="star"] { --chip-bg: rgba(5,13,24,.72); --poster-fallback-a: #0d2338; --poster-fallback-b: #153a52; --poster-ink: #38d6e8; --poster-seal: #e6bd75; --poster-shade: rgba(5,13,24,.36); --hero-beast: #38d6e8; }
+html[data-theme="night"] { --chip-bg: rgba(7,13,11,.72); --poster-fallback-a: #15241e; --poster-fallback-b: #1e332a; --poster-ink: #d9c396; --poster-seal: #c96f5a; --poster-shade: rgba(7,13,11,.36); --hero-beast: #d9c396; }
+
+/* 参考式首页：通栏 Hero、媒体库横幅卡、横向海报行主题变量 */
+html[data-theme="plain"] {
+  --hero-stage: linear-gradient(112deg, #efe9dc 0%, #f7f2e7 38%, #e7dcc7 100%);
+  --hero-veil: linear-gradient(0deg, rgba(247,244,236,.62), rgba(247,244,236,.14) 64%, rgba(247,244,236,.32)), radial-gradient(ellipse 52% 76% at 50% 48%, rgba(247,244,236,.72), transparent 76%);
+  --hero-title-ink: #15302b; --hero-sub-ink: #2c4a43; --hero-watermark: rgba(138,100,41,.16);
+  --banner-a: #e8f0e8; --banner-b: #d6e6dc; --banner-ink: #8a6429; --banner-veil: linear-gradient(90deg, rgba(247,244,236,.86), rgba(247,244,236,.28));
+  --strip-card: #fffdf8; --strip-veil: linear-gradient(0deg, rgba(21,48,43,.72), rgba(21,48,43,.06) 56%, transparent);
+  --strip-ink: #f7f4ec; --strip-badge: rgba(21,48,43,.78); --row-arrow: rgba(255,253,248,.92); --row-arrow-ink: #15302b;
+}
+html[data-theme="star"] {
+  --hero-stage: linear-gradient(112deg, #0d2338 0%, #1a4055 44%, #2b5b6a 100%);
+  --hero-veil: linear-gradient(0deg, rgba(5,13,24,.70), rgba(5,13,24,.24) 58%, rgba(5,13,24,.42)), radial-gradient(ellipse 52% 76% at 50% 48%, rgba(5,13,24,.44), transparent 76%);
+  --hero-title-ink: #f2f7ff; --hero-sub-ink: #c5d8f0; --hero-watermark: rgba(230,189,117,.24);
+  --banner-a: #0d2338; --banner-b: #153a52; --banner-ink: #38d6e8; --banner-veil: linear-gradient(90deg, rgba(5,13,24,.86), rgba(5,13,24,.28));
+  --strip-card: #0d1b2e; --strip-veil: linear-gradient(0deg, rgba(5,13,24,.82), rgba(5,13,24,.08) 56%, transparent);
+  --strip-ink: #f2f7ff; --strip-badge: rgba(56,214,232,.86); --row-arrow: rgba(13,27,46,.92); --row-arrow-ink: #f2f7ff;
+}
+html[data-theme="night"] {
+  --hero-stage: linear-gradient(112deg, #101a16 0%, #1e2e25 46%, #2d3628 100%);
+  --hero-veil: linear-gradient(0deg, rgba(7,13,11,.74), rgba(7,13,11,.26) 58%, rgba(7,13,11,.40)), radial-gradient(ellipse 52% 76% at 50% 48%, rgba(7,13,11,.48), transparent 76%);
+  --hero-title-ink: #f6f0e2; --hero-sub-ink: #dcd1b8; --hero-watermark: rgba(217,195,150,.24);
+  --banner-a: #15241e; --banner-b: #1e332a; --banner-ink: #d9c396; --banner-veil: linear-gradient(90deg, rgba(7,13,11,.86), rgba(7,13,11,.30));
+  --strip-card: #121b18; --strip-veil: linear-gradient(0deg, rgba(7,13,11,.84), rgba(7,13,11,.08) 56%, transparent);
+  --strip-ink: #f6f0e2; --strip-badge: rgba(158,72,52,.92); --row-arrow: rgba(18,27,24,.92); --row-arrow-ink: #f6f0e2;
+}

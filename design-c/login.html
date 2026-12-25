@@ -1,0 +1,53 @@
+<!doctype html><html lang="zh-CN" data-theme="plain" data-page="home">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web 1280x800">
+<title>登录 · BZMedia</title>
+<script>try{var t=localStorage.getItem("bzmedia-theme");if(t==="star"||t==="night"||t==="plain")document.documentElement.dataset.theme=t;}catch(e){}</script>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="tokens-themes.css"><link rel="stylesheet" href="app.css"></head><body>
+<main class="login-stage">
+<aside class="theme-switcher" role="group" aria-label="外观切换">
+  <span class="ts-label">外观</span>
+  <button class="ts-btn" type="button" data-theme-target="star" aria-pressed="false" title="白泽·星图">星图</button>
+  <button class="ts-btn" type="button" data-theme-target="night" aria-pressed="false" title="白泽·宣纸夜卷">夜卷</button>
+  <button class="ts-btn" type="button" data-theme-target="plain" aria-pressed="true" title="浅色白泽·素宣">素宣</button>
+</aside>
+  <div class="login-card surface">
+    <div class="login-brand"><span class="brand-mark" aria-hidden="true"><svg width="52" height="52" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M22 184 C 58 126, 98 140, 122 96 C 146 52, 184 36, 232 28 C 216 76, 188 112, 146 138 C 176 130, 206 140, 232 162 C 178 180, 134 174, 104 146 C 80 180, 50 198, 22 184 Z M 208 62 C 198 60, 188 62, 180 66 L 208 62 Z"/></svg></span><span><strong>BZMedia</strong><small>个人媒体中心</small></span></div>
+    <h1>登录媒体服务</h1><p>使用本地账号登录，可见媒体库由管理员分配；扫描历史与播放记录按账号隔离，凭据仅用于调用本地 Emby API。</p>
+    <form class="login-form" action="home.html" method="get">
+      <label for="user">用户名</label><input id="user" name="user" value="admin" autocomplete="username">
+      <label for="pass">密码</label><input id="pass" name="pass" type="password" placeholder="如未设置密码可留空" autocomplete="current-password">
+      <button class="btn btn-primary" type="submit">登录</button>
+    </form>
+    <div class="login-foot">401 会话失效后在此重新登录</div>
+  </div>
+</main>
+<style>
+  .login-stage { min-height: 100vh; display: grid; place-items: center; padding: var(--space-6); }
+  .login-card { width: min(100%, 420px); padding: var(--space-8); background: linear-gradient(150deg, var(--surface-1), var(--bg-deep)); }
+  .login-brand { display: flex; align-items: center; align-items: center; gap: var(--space-3); margin-bottom: var(--space-6); }
+  .login-brand .brand-mark { color: var(--gold); display: grid; place-items: center; }
+  .login-brand strong { display: block; font-size: var(--text-lg); } .login-brand small { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+  .login-card h1 { margin: 0 0 var(--space-2); font-size: var(--text-xl); } .login-card > p { margin: 0 0 var(--space-6); color: var(--text-muted); font-size: var(--text-base); }
+  .login-form { display: flex; flex-direction: column; gap: var(--space-2); } .login-form label { font-size: var(--text-sm); color: var(--text-secondary); margin-top: var(--space-2); }
+  .login-form input { min-height: 44px; padding: 0 var(--space-3); border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--bg-deep); color: var(--text-primary); }
+  .login-form .btn { margin-top: var(--space-5); }
+  .login-foot { margin-top: var(--space-5); padding-top: var(--space-4); border-top: 1px solid var(--line); font-size: var(--text-xs); color: var(--text-dim); text-align: center; }
+</style>
+<script>
+(function () {
+  function applyTheme(name) {
+    if (["star", "night", "plain"].indexOf(name) === -1) name = "plain";
+    document.documentElement.dataset.theme = name;
+    try { localStorage.setItem("bzmedia-theme", name); } catch (e) {}
+    document.querySelectorAll(".theme-switcher .ts-btn").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.themeTarget === name));
+    });
+  }
+  applyTheme(document.documentElement.dataset.theme || "plain");
+  document.querySelectorAll(".theme-switcher .ts-btn").forEach(function (b) {
+    b.addEventListener("click", function () { applyTheme(b.dataset.themeTarget); });
+  });
+})();
+</script>
+</body></html>

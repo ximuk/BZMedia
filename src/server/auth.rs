@@ -1,0 +1,117 @@
+use crate::{error::AppError, server::AppState, state::LocalUser};
+use axum::{
+    extract::FromRequestParts,
+    http::{header, request::Parts, HeaderMap},
+};
+use std::sync::Arc;
+
+/// 已通过校验的账号身份；所有媒体库、扫描与播放记录查询均以此账号为边界。
+#[derive(Debug, Clone)]
+pub struct Auth {
+    pub user: LocalUser,
+}
+
+impl Auth {
+    pub fn user_id(&self) -> &str {
+        &self.user.id
+    }
+
+    pub fn can_see_library(&self, library_id: &str) -> bool {
+        self.user.can_see_library(library_id)
+    }
+}
+
+impl FromRequestParts<Arc<AppState>> for Auth {
+    type Rejection = AppError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        let token = extract_token(&parts.headers, parts.uri.query());
+        resolve_user(state, token.as_deref().unwrap_or(""))
+            .map(|user| Auth { user })
+            .ok_or_else(|| AppError::Unauthorized("请先登录或提供有效的 X-Emby-Token".to_owned()))
+    }
+}
+
+/// 按令牌解析具体账号；静态 API Key 映射到首个启用中的管理员账号。
+pub fn resolve_user(state: &Arc<AppState>, token: &str) -> Option<LocalUser> {
+    if token.is_empty() {
+        return None;
+    }
+    let users = state.runtime.users().ok()?;
+    if !state.config.auth.api_key.is_empty() && token == state.config.auth.api_key {
+        return users
+            .iter()
+            .find(|u| u.is_administrator && !u.is_disabled)
+            .or_else(|| users.iter().find(|u| !u.is_disabled))
+            .cloned();
+    }
+    users
+        .iter()
+        .find(|u| !u.is_disabled && token == u.access_token(&state.config.auth.api_key))
+        .cloned()
+}
+
+/// 按 Emby 规范提取访问令牌：X-Emby-Token > ?api_key= > Authorization 中的 Token。
+fn extract_token(headers: &HeaderMap, query: Option<&str>) -> Option<String> {
+    if let Some(value) = headers.get("x-emby-token").and_then(|v| v.to_str().ok()) {
+        return Some(value.trim().to_owned());
+    }
+    if let Some(query) = query {
+        for pair in query.split('&') {
+            if let Some(value) = pair.strip_prefix("api_key=") {
+                if !value.is_empty() {
+                    return Some(value.to_owned());
+                }
+            }
+        }
+    }
+    let raw = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    parse_client_header(Some(raw)).token
+}
+
+#[derive(Debug, Default)]
+pub struct ClientInfo {
+    pub token: Option<String>,
+    pub client: String,
+    pub device_id: String,
+}
+
+/// 解析形如 Emby UserId="...", Client="...", DeviceId="...", Token="..." 的请求头。
+pub fn parse_client_header(value: Option<&str>) -> ClientInfo {
+    let mut info = ClientInfo::default();
+    let Some(value) = value else { return info };
+    let Some(rest) = value.trim().strip_prefix("Emby ") else {
+        return info;
+    };
+    for pair in rest.split(',') {
+        let Some((key, val)) = pair.split_once('=') else {
+            continue;
+        };
+        let val = val.trim().trim_matches('"');
+        match key.trim() {
+            "Client" => info.client = val.to_owned(),
+            "DeviceId" => info.device_id = val.to_owned(),
+            "Token" if !val.is_empty() => info.token = Some(val.to_owned()),
+            _ => {}
+        }
+    }
+    info
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_emby_authorization_header() {
+        let info = parse_client_header(Some(
+            "Emby UserId=\"u1\", Client=\"Android\", DeviceId=\"dev-1\", Token=\"tok\"",
+        ));
+        assert_eq!(info.client, "Android");
+        assert_eq!(info.device_id, "dev-1");
+        assert_eq!(info.token.as_deref(), Some("tok"));
+    }
+}

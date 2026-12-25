@@ -1,0 +1,225 @@
+<!doctype html><html lang="zh-CN" data-theme="plain" data-page="home" data-state="default">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="dsh-design" content="web 1280x800">
+<meta name="dsh-states" content="default:有媒体,loading:扫描加载骨架,empty:0 视频空态,error:接口错误重试,unauthorized:401 返回登录">
+<title>发现首页 · BZMedia</title>
+<script>try{var t=localStorage.getItem("bzmedia-theme");if(t==="star"||t==="night"||t==="plain")document.documentElement.dataset.theme=t;}catch(e){}</script>
+<link rel="stylesheet" href="tokens.css"><link rel="stylesheet" href="tokens-themes.css"><link rel="stylesheet" href="app.css"></head><body>
+<div class="app-shell">
+  <aside class="theme-switcher" role="group" aria-label="外观切换">
+    <span class="ts-label">外观</span>
+    <button class="ts-btn" type="button" data-theme-target="star" aria-pressed="false" title="白泽·星图">星图</button>
+    <button class="ts-btn" type="button" data-theme-target="night" aria-pressed="false" title="白泽·宣纸夜卷">夜卷</button>
+    <button class="ts-btn" type="button" data-theme-target="plain" aria-pressed="true" title="浅色白泽·素宣">素宣</button>
+  </aside>
+  <div class="app-main">
+<c-topbar active="home"></c-topbar>
+<main class="page">
+  <div class="toast" role="status" hidden>索引已更新</div>
+  <div class="skeleton-preview only-loading" aria-label="正在加载媒体库" aria-busy="true"><div class="skeleton-grid"><div class="skeleton-card"><div class="skeleton-poster"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div><div class="skeleton-card"><div class="skeleton-poster"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div><div class="skeleton-card"><div class="skeleton-poster"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div><div class="skeleton-card"><div class="skeleton-poster"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div><div class="skeleton-card"><div class="skeleton-poster"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div><div class="skeleton-card"><div class="skeleton-poster"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div><div class="skeleton-card"><div class="skeleton-poster"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div><div class="skeleton-card"><div class="skeleton-poster"></div><div class="skeleton-line"></div><div class="skeleton-line short"></div></div></div></div>
+  <div class="only-empty state-box" role="status">
+    <div class="state-ornament" aria-hidden="true"><svg width="40" height="40" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></div>
+    <h3>媒体库还没有视频</h3><p>在 config.toml 中配置电影或剧集目录，然后点击「重新扫描」建立索引。</p>
+    <div class="state-actions"><button class="btn btn-primary" type="button" data-action="rescan">重新扫描</button><a class="btn btn-secondary" href="admin.html">查看库配置</a></div>
+  </div>
+  <div class="only-error state-box" role="alert">
+    <div class="state-ornament" aria-hidden="true"><svg width="40" height="40" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></div>
+    <h3>无法加载媒体库</h3><p>请求 /emby/Items 失败或服务暂时不可达，请检查服务状态后重试。</p>
+    <div class="state-actions"><button class="btn btn-primary" type="button" data-action="retry">重新加载</button><a class="btn btn-secondary" href="admin.html">服务状态</a></div>
+  </div>
+  <div class="only-401 state-box" role="alert">
+    <div class="state-ornament" aria-hidden="true"><svg width="40" height="40" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></div>
+    <h3>登录状态已失效</h3><p>会话返回 401，请重新登录以继续访问个人媒体库。</p>
+    <div class="state-actions"><a class="btn btn-primary" href="login.html">返回登录</a></div>
+  </div>
+  <div class="hide-on-error hide-on-empty hide-on-401">
+    <section class="hero" aria-label="随机精选">
+      <div class="hero-stage" aria-hidden="true"><span class="hero-watermark">白泽 media</span><span class="hero-wm-sub">BAIZE MEDIA</span></div>
+      <div class="hero-cloud" aria-hidden="true"><svg width="520" height="360" viewBox="0 0 520 360" fill="none"><path d="M-20 250c60-95 118-75 160-20 38-110 104-155 178-174-28 82-68 144-126 190 38-5 75 10 112 43-92 24-176 7-234-34-36 38-68 52-90 45Z" stroke-width="1.6" class="cloud-path"/><path d="M-10 290c70-40 130-28 184 10 26-70 76-112 146-136-22 60-56 106-104 138 30-4 60 6 88 26-72 18-138 6-186-24-32 26-62 36-86 30Z" class="cloud-accent" stroke-width="1"/><circle cx="392" cy="72" r="34" stroke-width="1.2" class="cloud-ring"/><g transform="translate(326,142) scale(0.62)"><path fill-rule="evenodd" d="M22 184 C 58 126, 98 140, 122 96 C 146 52, 184 36, 232 28 C 216 76, 188 112, 146 138 C 176 130, 206 140, 232 162 C 178 180, 134 174, 104 146 C 80 180, 50 198, 22 184 Z M 208 62 C 198 60, 188 62, 180 66 L 208 62 Z" class="hero-mark"/></g><circle cx="332" cy="58" r="1.5" class="cloud-dot-b"/></svg></div>
+      <div class="hero-copy">
+        <h2 class="hero-title">媒体标题占位</h2>
+        <p class="hero-meta">年份 <span>·</span> 类型 <span>·</span> 评分</p>
+        <p class="hero-desc">此处为精选简介占位文本，用于展示通栏 Hero 的排版、行宽与视觉层次，不代表任何具体媒体内容。</p>
+        <div class="hero-actions"><a class="btn btn-primary" href="#play"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 5 11 7-11 7V5Z" fill="currentColor"/></svg>播放</a><a class="btn btn-secondary" href="#detail">查看详情</a></div>
+      </div>
+      <div class="hero-controls"><button class="hero-arrow" type="button" aria-label="上一条精选">‹</button><div class="hero-dots" role="tablist" aria-label="精选切换"><button class="hero-dot" type="button" aria-label="第 1 条" aria-selected="true"></button><button class="hero-dot" type="button" aria-label="第 2 条" aria-selected="false"></button><button class="hero-dot" type="button" aria-label="第 3 条" aria-selected="false"></button><button class="hero-dot" type="button" aria-label="第 4 条" aria-selected="false"></button></div><button class="hero-arrow" type="button" aria-label="下一条精选">›</button></div>
+    </section>
+    <section class="home-section" aria-labelledby="sec-libs">
+      <div class="section-head"><div><h2 id="sec-libs">我的媒体库</h2><span class="section-sub">横幅网格布局占位</span></div><a class="section-link" href="library.html">管理媒体库 <span aria-hidden="true">→</span></a></div>
+      <div class="lib-grid">
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="0"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 01</strong><small>LIBRARY 01</small></span></span><span class="lib-name">媒体库 01</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="1"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 02</strong><small>LIBRARY 02</small></span></span><span class="lib-name">媒体库 02</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="2"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 03</strong><small>LIBRARY 03</small></span></span><span class="lib-name">媒体库 03</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="3"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 04</strong><small>LIBRARY 04</small></span></span><span class="lib-name">媒体库 04</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="4"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 05</strong><small>LIBRARY 05</small></span></span><span class="lib-name">媒体库 05</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="0"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 06</strong><small>LIBRARY 06</small></span></span><span class="lib-name">媒体库 06</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="1"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 07</strong><small>LIBRARY 07</small></span></span><span class="lib-name">媒体库 07</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="2"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 08</strong><small>LIBRARY 08</small></span></span><span class="lib-name">媒体库 08</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="3"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 09</strong><small>LIBRARY 09</small></span></span><span class="lib-name">媒体库 09</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="4"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 10</strong><small>LIBRARY 10</small></span></span><span class="lib-name">媒体库 10</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="0"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 11</strong><small>LIBRARY 11</small></span></span><span class="lib-name">媒体库 11</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="1"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 12</strong><small>LIBRARY 12</small></span></span><span class="lib-name">媒体库 12</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="2"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 13</strong><small>LIBRARY 13</small></span></span><span class="lib-name">媒体库 13</span></a>
+          <a class="lib-card" href="library.html"><span class="lib-banner"><span class="lib-tiles" data-v="3"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>媒体库 14</strong><small>LIBRARY 14</small></span></span><span class="lib-name">媒体库 14</span></a>
+      </div>
+    </section>
+    <section class="home-section" aria-labelledby="sec-continue">
+      <div class="section-head"><div><h2 id="sec-continue">继续观看 <a class="head-chevron" href="history.html" aria-label="查看全部观看记录">›</a></h2><span class="section-sub">横向卡片行布局占位</span></div><a class="section-link" href="history.html">全部记录 <span aria-hidden="true">→</span></a></div>
+      <div class="rail"><div class="rail-track strip-track">
+        <a class="strip-card" href="#detail"><span class="strip-art" data-v="0"><span class="strip-veil"></span><span class="strip-badge">占位</span></span><span class="strip-title">影片标题 01</span><span class="strip-sub">元信息占位 · 进度占位</span></a>
+        <a class="strip-card" href="#detail"><span class="strip-art" data-v="1"><span class="strip-veil"></span><span class="strip-badge">占位</span></span><span class="strip-title">影片标题 02</span><span class="strip-sub">元信息占位 · 进度占位</span></a>
+        <a class="strip-card" href="#detail"><span class="strip-art" data-v="2"><span class="strip-veil"></span><span class="strip-badge">占位</span></span><span class="strip-title">影片标题 03</span><span class="strip-sub">元信息占位 · 进度占位</span></a>
+        <a class="strip-card" href="#detail"><span class="strip-art" data-v="3"><span class="strip-veil"></span><span class="strip-badge">占位</span></span><span class="strip-title">影片标题 04</span><span class="strip-sub">元信息占位 · 进度占位</span></a>
+        <a class="strip-card" href="#detail"><span class="strip-art" data-v="4"><span class="strip-veil"></span><span class="strip-badge">占位</span></span><span class="strip-title">影片标题 05</span><span class="strip-sub">元信息占位 · 进度占位</span></a>
+        <a class="strip-card" href="#detail"><span class="strip-art" data-v="0"><span class="strip-veil"></span><span class="strip-badge">占位</span></span><span class="strip-title">影片标题 06</span><span class="strip-sub">元信息占位 · 进度占位</span></a>
+        <a class="strip-card" href="#detail"><span class="strip-art" data-v="1"><span class="strip-veil"></span><span class="strip-badge">占位</span></span><span class="strip-title">影片标题 07</span><span class="strip-sub">元信息占位 · 进度占位</span></a>
+        <a class="strip-card" href="#detail"><span class="strip-art" data-v="2"><span class="strip-veil"></span><span class="strip-badge">占位</span></span><span class="strip-title">影片标题 08</span><span class="strip-sub">元信息占位 · 进度占位</span></a>
+      </div><button class="row-next" type="button" aria-label="向右浏览继续观看">›</button></div>
+    </section>
+    <section class="home-section" aria-labelledby="sec-new">
+      <div class="section-head"><div><h2 id="sec-new">最新更新剧集 <a class="head-chevron" href="library.html?lib=tv" aria-label="查看全部剧集">›</a></h2><span class="section-sub">横向海报行布局占位</span></div><a class="section-link" href="library.html?lib=tv">完整列表 <span aria-hidden="true">→</span></a></div>
+      <div class="rail"><div class="rail-track poster-track">
+        <a class="poster-card" href="#detail"><span class="poster-art" data-v="0"><span class="poster-mark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></span><span class="poster-count">EP</span></span><span class="poster-title">剧集标题 01</span></a>
+        <a class="poster-card" href="#detail"><span class="poster-art" data-v="1"><span class="poster-mark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></span><span class="poster-count">EP</span></span><span class="poster-title">剧集标题 02</span></a>
+        <a class="poster-card" href="#detail"><span class="poster-art" data-v="2"><span class="poster-mark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></span><span class="poster-count">EP</span></span><span class="poster-title">剧集标题 03</span></a>
+        <a class="poster-card" href="#detail"><span class="poster-art" data-v="3"><span class="poster-mark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></span><span class="poster-count">EP</span></span><span class="poster-title">剧集标题 04</span></a>
+        <a class="poster-card" href="#detail"><span class="poster-art" data-v="4"><span class="poster-mark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></span><span class="poster-count">EP</span></span><span class="poster-title">剧集标题 05</span></a>
+        <a class="poster-card" href="#detail"><span class="poster-art" data-v="0"><span class="poster-mark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></span><span class="poster-count">EP</span></span><span class="poster-title">剧集标题 06</span></a>
+        <a class="poster-card" href="#detail"><span class="poster-art" data-v="1"><span class="poster-mark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></span><span class="poster-count">EP</span></span><span class="poster-title">剧集标题 07</span></a>
+        <a class="poster-card" href="#detail"><span class="poster-art" data-v="2"><span class="poster-mark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></span><span class="poster-count">EP</span></span><span class="poster-title">剧集标题 08</span></a>
+        <a class="poster-card" href="#detail"><span class="poster-art" data-v="3"><span class="poster-mark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></span><span class="poster-count">EP</span></span><span class="poster-title">剧集标题 09</span></a>
+        <a class="poster-card" href="#detail"><span class="poster-art" data-v="4"><span class="poster-mark" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><path d="M18 186 C 54 126, 96 140, 120 96 C 144 52, 186 34, 238 24 C 220 78, 190 116, 146 142 C 178 134, 210 144, 238 168 C 180 188, 134 180, 102 150 C 78 184, 48 202, 18 186 Z"/></svg></span><span class="poster-count">EP</span></span><span class="poster-title">剧集标题 10</span></a>
+      </div><button class="row-next" type="button" aria-label="向右浏览最新剧集">›</button></div>
+    </section>
+  </div>
+</main></div></div>
+<style>
+  .skeleton-preview[hidden], .toast[hidden] { display: none; }
+  .skeleton-preview { display: none; }
+  [data-state="loading"] .skeleton-preview { display: block; }
+  .skeleton-preview { max-width: var(--content-max); width: 100%; margin: 0 auto; padding: var(--space-6) var(--space-8); }
+  .skeleton-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-5); }
+  .skeleton-poster { aspect-ratio: 2 / 3; border-radius: var(--radius-md); background: linear-gradient(100deg, var(--surface-2) 20%, var(--surface-3) 40%, var(--surface-2) 60%); background-size: 220% 100%; animation: sk-shimmer 1.4s ease-in-out infinite; }
+  @keyframes sk-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+  .toast { position: fixed; right: var(--space-5); bottom: var(--space-5); z-index: 40; box-shadow: var(--shadow-md); }
+  .hide-on-error, .hide-on-empty, .hide-on-401 { display: block; }
+  [data-state] .only-default, [data-state] .only-empty, [data-state] .only-error, [data-state] .only-401 { display: none; }
+  [data-state="default"] .only-default, [data-state="loading"] .only-default { display: block; }
+  [data-state="empty"] .only-empty { display: flex; }
+  [data-state="error"] .only-error { display: flex; }
+  [data-state="unauthorized"] .only-401 { display: flex; }
+  [data-state="empty"] .hide-on-empty, [data-state="error"] .hide-on-error, [data-state="unauthorized"] .hide-on-401, [data-state="loading"] .hide-on-error { display: none; }
+  .state-box { flex-direction: column; align-items: center; text-align: center; padding: var(--space-10) var(--space-6); }
+
+  .page { max-width: var(--content-max); width: 100%; margin: 0 auto; padding: 0 var(--space-8) var(--space-12); }
+  .home-section { margin-bottom: var(--space-8); }
+  .section-head { gap: var(--space-4); margin-bottom: var(--space-4); }
+  .section-head h2 { margin: 0; font-size: var(--text-xl); font-weight: 600; letter-spacing: -.02em; color: var(--text-primary); }
+  .head-chevron { display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--accent-strong); text-decoration: none; font-size: var(--text-xl); line-height: 1; vertical-align: middle; }
+  .section-head .section-sub { font-size: var(--text-sm); color: var(--text-muted); }
+
+  .hero { position: relative; display: flex; align-items: center; justify-content: center; min-height: 356px; margin: 0 0 var(--space-8); padding: var(--space-10) var(--space-12) var(--space-12); border-radius: 0 0 var(--radius-xl) var(--radius-xl); border: 1px solid var(--line); border-top: 0; background: var(--hero-stage, linear-gradient(112deg, #efe9dc 0%, #f7f2e7 38%, #e7dcc7 100%)); overflow: hidden; box-shadow: var(--shadow-sm); }
+  .hero::after { content: ""; position: absolute; inset: 0; background: var(--hero-veil, linear-gradient(0deg, rgba(247,244,236,.62), rgba(247,244,236,.14) 64%, rgba(247,244,236,.32))); pointer-events: none; }
+  .hero-stage { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+  .hero-watermark { position: absolute; left: 2%; top: 4%; display: block; font-family: var(--font-display); font-size: var(--text-hero); font-weight: 600; letter-spacing: .04em; color: var(--hero-watermark, rgba(138,100,41,.16)); transform: scale(2.4); transform-origin: left top; white-space: nowrap; }
+  .hero-wm-sub { position: absolute; left: 2%; top: 22%; display: block; font-size: var(--text-hero); letter-spacing: .16em; color: var(--hero-watermark, rgba(138,100,41,.16)); transform: scale(1.35); transform-origin: left top; white-space: nowrap; }
+  .hero-cloud { position: absolute; right: 0; top: 0; width: min(520px, 52%); height: 100%; overflow: hidden; pointer-events: none; opacity: var(--cloud-stroke, .56); }
+  .hero-cloud svg { display: block; width: 100%; height: 100%; max-width: 100%; }
+  .cloud-path { stroke: var(--gold); fill: none; } .cloud-accent { stroke: var(--jade); fill: none; } .cloud-ring { stroke: var(--gold); fill: none; }
+  .hero-mark { fill: var(--hero-beast, var(--gold)); opacity: .72; } .cloud-dot-b { fill: var(--jade); }
+  .hero-copy { position: relative; z-index: 1; text-align: center; max-width: 620px; padding-top: var(--space-10); }
+  .hero-title { margin: 0 0 var(--space-2); font-family: var(--font-display); font-size: var(--text-hero); font-weight: 600; letter-spacing: .04em; color: var(--hero-title-ink, var(--text-primary)); text-shadow: var(--hero-text-shadow, none); }
+  .hero-meta { margin: 0 0 var(--space-3); font-size: var(--text-sm); color: var(--hero-sub-ink, var(--text-secondary)); letter-spacing: .06em; }
+  .hero-meta span { margin: 0 var(--space-2); opacity: .6; }
+  .hero-desc { margin: 0 auto var(--space-5); max-width: 54ch; font-size: var(--text-sm); color: var(--hero-sub-ink, var(--text-secondary)); }
+  .hero-actions { display: flex; gap: var(--space-3); justify-content: center; flex-wrap: wrap; }
+  .hero-controls { position: absolute; right: var(--space-8); bottom: var(--space-5); z-index: 2; display: flex; align-items: center; gap: var(--space-2); }
+  .hero-arrow { display: inline-grid; place-items: center; width: 28px; height: 28px; min-width: 28px; min-height: 28px; padding: 0; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--hero-arrow-bg, var(--surface-1)); color: var(--hero-title-ink, var(--text-primary)); font-size: var(--text-xl); line-height: 1; cursor: pointer; }
+  .hero-dots { display: flex; align-items: center; gap: var(--space-1); }
+  .hero-dot { display: inline-grid; place-items: center; width: 24px; height: 24px; min-width: 24px; min-height: 24px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+  .hero-dot::after { content: ""; width: 16px; height: 6px; border-radius: var(--radius-pill); background: var(--hero-dot-off, var(--line-strong)); transition: background-color var(--dur-fast) var(--ease); }
+  .hero-dot[aria-selected="true"]::after { background: var(--hero-dot-on, var(--accent)); }
+  .hero-arrow:focus-visible, .hero-dot:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  .lib-grid { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: var(--space-5) var(--space-3); }
+  .lib-card { min-width: 0; display: block; color: inherit; text-decoration: none; transition: transform var(--dur-mid) var(--ease); }
+  .lib-card:hover { transform: var(--card-lift); }
+  .lib-card:active { transform: scale(.97); }
+  .lib-banner { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--surface-2); box-shadow: var(--shadow-sm); }
+  .lib-tiles { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
+  .lib-tiles i { display: block; min-width: 0; background: linear-gradient(155deg, var(--banner-a), var(--banner-b)); }
+  .lib-tiles i:nth-child(2) { background: linear-gradient(140deg, var(--banner-b), var(--accent-soft)); }
+  .lib-tiles i:nth-child(3) { background: linear-gradient(165deg, var(--gold-soft), var(--banner-a)); }
+  .lib-tiles[data-v="1"] i:nth-child(1) { background: linear-gradient(155deg, var(--banner-b), var(--jade-soft)); }
+  .lib-tiles[data-v="2"] i:nth-child(2) { background: linear-gradient(140deg, var(--banner-a), var(--gold-soft)); }
+  .lib-tiles[data-v="3"] i:nth-child(3) { background: linear-gradient(165deg, var(--accent-soft), var(--banner-b)); }
+  .lib-tiles[data-v="4"] i:nth-child(1) { background: linear-gradient(155deg, var(--gold-soft), var(--banner-b)); }
+  .lib-veil { position: absolute; inset: 0; background: var(--banner-veil, linear-gradient(90deg, rgba(247,244,236,.86), rgba(247,244,236,.28))); }
+  .lib-caption { position: absolute; left: var(--space-2); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; color: var(--hero-title-ink, var(--text-primary)); }
+  .lib-caption strong { font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }
+  .lib-caption small { font-size: var(--text-xs); opacity: .8; white-space: nowrap; }
+  .lib-name { display: block; margin-top: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .rail { display: flex; align-items: center; gap: var(--space-2); }
+  .rail-track { flex: 1 1 auto; min-width: 0; display: flex; gap: var(--space-3); overflow-x: auto; padding: 2px 132px var(--space-2) 2px; scrollbar-width: thin; scroll-snap-type: x proximity; }
+  .rail-track > * { flex: 0 0 auto; scroll-snap-align: start; }
+  .row-next { flex: 0 0 44px; width: 44px; height: 44px; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--row-arrow, var(--surface-1)); color: var(--row-arrow-ink, var(--text-primary)); font-size: var(--text-xl); line-height: 1; box-shadow: var(--shadow-md); cursor: pointer; }
+  .strip-card { width: 196px; display: block; color: inherit; text-decoration: none; transition: transform var(--dur-mid) var(--ease); }
+  .strip-card:hover { transform: var(--card-lift); }
+  .strip-art { position: relative; display: block; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: linear-gradient(135deg, var(--banner-a), var(--banner-b)); }
+  .strip-art[data-v="1"] { background: linear-gradient(135deg, var(--banner-b), var(--accent-soft)); }
+  .strip-art[data-v="2"] { background: linear-gradient(135deg, var(--gold-soft), var(--banner-a)); }
+  .strip-art[data-v="3"] { background: linear-gradient(135deg, var(--jade-soft), var(--banner-b)); }
+  .strip-art[data-v="4"] { background: linear-gradient(135deg, var(--banner-a), var(--gold-soft)); }
+  .strip-veil { position: absolute; inset: 0; background: var(--strip-veil, linear-gradient(0deg, rgba(21,48,43,.72), transparent 56%)); }
+  .strip-badge { position: absolute; left: var(--space-2); top: var(--space-2); padding: 2px 8px; border-radius: var(--radius-pill); background: var(--strip-badge, var(--accent)); color: var(--accent-ink); font-size: var(--text-xs); line-height: 18px; }
+  .strip-title { display: block; margin-top: var(--space-2); font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .strip-sub { display: block; font-size: var(--text-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .poster-card { width: 128px; display: block; color: inherit; text-decoration: none; transition: transform var(--dur-mid) var(--ease); }
+  .poster-card:hover { transform: var(--card-lift); }
+  .poster-art { position: relative; display: grid; place-items: center; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: linear-gradient(160deg, var(--banner-a), var(--banner-b)); }
+  .poster-art[data-v="1"] { background: linear-gradient(160deg, var(--banner-b), var(--accent-soft)); }
+  .poster-art[data-v="2"] { background: linear-gradient(160deg, var(--gold-soft), var(--banner-a)); }
+  .poster-art[data-v="3"] { background: linear-gradient(160deg, var(--jade-soft), var(--banner-b)); }
+  .poster-art[data-v="4"] { background: linear-gradient(160deg, var(--banner-a), var(--gold-soft)); }
+  .poster-mark { font-family: var(--font-display); font-size: var(--text-xl); font-weight: 600; color: var(--banner-ink, var(--gold)); opacity: .36; }
+  .poster-count { position: absolute; left: var(--space-2); top: var(--space-2); min-width: 24px; height: 24px; padding: 0 6px; display: grid; place-items: center; border-radius: var(--radius-pill); background: var(--success); color: var(--accent-ink); font-size: var(--text-xs); font-weight: 600; }
+  .poster-title { display: block; margin-top: var(--space-2); font-size: var(--text-sm); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  @media (max-width: 1100px) { .lib-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  @media (max-width: 900px) {
+    .page { padding: 0 var(--space-4) var(--space-10); }
+    .hero { min-height: 300px; padding: var(--space-8) var(--space-5) var(--space-12); }
+    .hero-cloud { width: 100%; height: 100%; opacity: calc(var(--cloud-stroke, .56) * .6); }
+    .hero-watermark { transform: none; font-size: var(--text-xl); left: var(--space-4); top: var(--space-3); }
+    .hero-wm-sub { transform: none; font-size: var(--text-sm); left: var(--space-4); top: calc(var(--space-3) + 32px); }
+    .hero-copy { padding-top: var(--space-6); }
+    .hero-controls { right: var(--space-4); bottom: var(--space-3); }
+    .lib-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4) var(--space-2); }
+    .strip-card { width: 168px; } .poster-card { width: 112px; }
+  }
+</style>
+<script>
+(function () {
+  function applyTheme(name) {
+    if (["star", "night", "plain"].indexOf(name) === -1) name = "plain";
+    document.documentElement.dataset.theme = name;
+    try { localStorage.setItem("bzmedia-theme", name); } catch (e) {}
+    document.querySelectorAll(".theme-switcher .ts-btn").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.themeTarget === name));
+    });
+  }
+  applyTheme(document.documentElement.dataset.theme || "plain");
+  document.querySelectorAll(".theme-switcher .ts-btn").forEach(function (b) {
+    b.addEventListener("click", function () { applyTheme(b.dataset.themeTarget); });
+  });
+  document.querySelectorAll(".rail").forEach(function (rail) {
+    var track = rail.querySelector(".rail-track");
+    var next = rail.querySelector(".row-next");
+    if (track && next) next.addEventListener("click", function () {
+      track.scrollBy({ left: 320, behavior: "smooth" });
+    });
+  });
+})();
+</script>
+</body></html>
