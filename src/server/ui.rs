@@ -18,7 +18,7 @@ const FALLBACK_HTML: &str = r#"<!doctype html>
 <body style="font:15px system-ui;background:#0f1115;color:#e8ebf0;padding:40px">
 <h1>BZMedia 服务已运行</h1>
 <p>尚未找到前端构建产物 web/dist/index.html。请在 web/ 目录执行 <code>npm install && npm run build</code> 后刷新页面，或在 config.toml 中通过 <code>[server] web_dir</code> 指定前端目录。</p>
-<p>Emby API 已挂载在 <code>/emby</code> 路径下，管理端位于 <code>/admin</code>。</p>
+<p>BZMedia API 已挂载在 <code>/emby</code> 路径下，管理端位于 <code>/admin</code>。</p>
 </body></html>"#;
 
 /// 管理端独立静态资源路由（/admin/*），与观影前端互不干扰。

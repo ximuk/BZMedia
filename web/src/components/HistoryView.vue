@@ -1,111 +1,57 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue';
+import { NButton, NEmpty, NSelect, NSpin } from 'naive-ui';
+import { onMounted, ref } from 'vue';
 import * as api from '../api.js';
-
-const props = defineProps({
-  username: { type: String, default: '' },
-});
 const emit = defineEmits(['open-item', 'back']);
-
-const action = ref('');
 const records = ref([]);
-const total = ref(0);
-const limit = 50;
-const state = ref('loading');
+const action = ref('');
+const loading = ref(false);
 const error = ref('');
-
-const ACTIONS = [
-  ['', '全部动作'],
-  ['started', '开始播放'],
-  ['progress', '播放进度'],
-  ['stopped', '停止播放'],
+const LABELS = { started: '开始播放', progress: '播放进度', stopped: '停止播放' };
+const options = [
+  { label: '全部动作', value: '' },
+  { label: '开始播放', value: 'started' },
+  { label: '播放进度', value: 'progress' },
+  { label: '停止播放', value: 'stopped' },
 ];
-const LABELS = { started: '开始', progress: '进度', stopped: '停止' };
-
 function formatTime(ms) {
   if (!ms) return '—';
-  const d = new Date(Number(ms));
-  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('zh-CN', { hour12: false });
+  return new Date(Number(ms)).toLocaleString('zh-CN', { hour12: false });
 }
-
 function formatPosition(ticks) {
-  const seconds = Math.floor((Number(ticks) || 0) / 10000000);
-  if (!seconds) return '—';
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = seconds % 60;
-  return [h, m, s].filter((v, i) => i === 0 || v || h).map((v) => String(v).padStart(2, '0')).join(':');
+  const sec = Math.floor((Number(ticks) || 0) / 10000000);
+  if (!sec) return '00:00';
+  return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
 }
-
 async function load() {
-  state.value = 'loading';
-  error.value = '';
+  loading.value = true; error.value = '';
   try {
-    const data = await api.playbackHistory({ action: action.value || undefined, limit });
-    records.value = Array.isArray(data?.Items) ? data.Items : [];
-    total.value = Number(data?.TotalRecordCount ?? records.value.length);
-    state.value = 'ready';
-  } catch (e) {
-    error.value = e.message || String(e);
-    state.value = 'error';
-  }
+    const data = await api.playbackHistory({ action: action.value || undefined, limit: 50 });
+    records.value = data.Items || [];
+  } catch (e) { error.value = e.message || String(e); }
+  loading.value = false;
 }
-
-watch(action, load);
 onMounted(load);
 </script>
-
 <template>
-  <div class='view view-history'>
-    <div class='page-head'>
-      <button class='page-back' type='button' @click='emit("back")'>‹ 返回发现</button>
-      <div class='page-head-row'>
-        <h1 class='page-title'>观看记录<span class='page-count'>{{ total }} 条</span></h1>
-        <div class='filter-pills' role='group' aria-label='动作筛选'>
-          <button
-            v-for='[key, label] in ACTIONS'
-            :key='key'
-            class='pill'
-            :class='{ active: action === key }'
-            type='button'
-            @click='action = key'
-          >{{ label }}</button>
-        </div>
-      </div>
-      <p class='detail-note'>仅显示当前账号（{{ username || '—' }}）的播放记录；记录上限由服务器 max_playback_history 配置。</p>
+  <main class="page">
+    <div class="page-head">
+      <div class="ph-crumb">BZMedia / 观看记录</div>
+      <h1>观看记录</h1>
+      <p class="ph-sub">播放记录来自本地服务上报，按当前账号隔离</p>
     </div>
-
-    <div v-if='state === "loading"' class='empty'>
-      <p class='empty-title'>正在读取播放记录…</p>
+    <div class="lib-toolbar">
+      <n-select :value="action" :options="options" size="small" style="width: 160px" @update:value="v => { action = v; load(); }" />
+      <n-button secondary size="small" @click="emit('back')">返回</n-button>
     </div>
-    <div v-else-if='state === "error"' class='empty' role='alert'>
-      <p class='empty-title'>读取播放记录失败</p>
-      <p class='empty-text'>{{ error }}</p>
-      <div class='empty-actions'>
-        <button class='btn btn-primary' type='button' @click='load'>重试</button>
-      </div>
-    </div>
-    <div v-else-if='!records.length' class='empty'>
-      <div class='empty-mark' aria-hidden='true'>☁</div>
-      <p class='empty-title'>暂无播放记录</p>
-      <p class='empty-text'>播放任意视频后，当前账号的 started / progress / stopped 事件会记录在这里。</p>
-    </div>
-    <div v-else class='history-list'>
-      <button
-        v-for='rec in records'
-        :key='rec.id'
-        class='history-row'
-        type='button'
-        @click='emit("open-item", rec.ItemId)'
-      >
-        <div class='history-main'>
-          <span class='history-name'>{{ rec.item_name || rec.ItemName || '已移除的媒体' }}</span>
-          <span class='history-meta'>{{ formatTime(rec.at) }} · 进度 {{ formatPosition(rec.position_ticks) }}</span>
-        </div>
-        <span class='status-tag' :class='rec.action === "started" ? "status-ok" : "status-off"'>
-          {{ LABELS[rec.action] || rec.action }}
-        </span>
+    <div v-if="error" class="state-box"><p>{{ error }}</p><n-button type="primary" @click="load">重试</n-button></div>
+    <n-spin v-else-if="loading" />
+    <div v-else-if="records.length" class="history-list">
+      <button v-for="rec in records" :key="rec.id || rec.Id" class="history-row" type="button" @click="emit('open-item', rec.ItemId || rec.item_id)">
+        <span><span class="history-name">{{ rec.ItemName || rec.item_name || '未命名媒体' }}</span><span class="history-meta">{{ LABELS[rec.Action || rec.action] || (rec.Action || rec.action) }} · 进度 {{ formatPosition(rec.PositionTicks ?? rec.position_ticks) }}</span></span>
+        <span class="history-meta">{{ formatTime(rec.At ?? rec.at) }}</span>
       </button>
     </div>
-  </div>
+    <n-empty v-else description="暂无观看记录" />
+  </main>
 </template>

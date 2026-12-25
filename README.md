@@ -1,15 +1,15 @@
 # BZMedia
 
-一个用 Rust 编写的轻量级 Emby 类个人媒体服务，面向家庭 / 局域网点播场景。
-后端实现 Emby REST API 的核心子集，既有 Emby 客户端可以直接接入；
-内置观影前端使用 Vue 3 + Vite 构建，独立管理界面使用 Vue 3 + TypeScript + Vite + Naive UI，
-两者均调用同一套 Emby API，不维护第二套业务接口。
+一个用 Rust 编写的轻量级个人媒体服务，面向家庭 / 局域网点播场景。
+后端实现 BZMedia API（兼容 Emby REST API 核心子集），既有 Emby 客户端可以直接接入；
+内置观影前端使用 Vue 3 + Naive UI + Vite 构建，独立管理界面使用 Vue 3 + TypeScript + Vite + Naive UI，
+两者均调用同一套后端接口，不维护第二套业务接口。
 
 ## 项目定位
 
 - **轻量**：单二进制后端 + 静态前端产物，无外部数据库、无转码进程、无插件系统；仅 6 个 Rust 依赖。
 - **可维护**：模块化目录，核心逻辑都有单元测试；观影前端与管理界面各自独立，互不耦合。
-- **可对接**：ID 为稳定 GUID，接口字段遵循 Emby 约定，兼容常见 Emby 客户端的浏览与直连播放。
+- **可对接**：ID 为稳定 GUID，接口字段遵循 BZMedia API 约定，兼容常见 Emby 客户端的浏览与直连播放。
 
 **明确不做**：视频转码、在线刮削、字幕与音乐库、多用户角色与细粒度权限体系、LiveTV / DLNA / Sync、WebSocket、插件。
 这些功能会显著增加复杂度，与「个人轻量点播」的定位冲突；架构上保留了后续按需扩展的空间。
@@ -20,7 +20,7 @@
 - 按 `SxxExx`、发行年份和常见画质标签解析文件名，自动生成标题、季集号与年份。
 - 自动识别同目录 `poster.jpg/png/webp` 或同名封面图。
 - 原文件直连播放，支持 HTTP `Range` 字节范围请求（206 / 416），浏览器可拖动进度。
-- 账号认证，兼容 Emby 登录流程与 `X-Emby-Token` / `api_key` 令牌传递；支持本地账号增删改，并按账号分配可见媒体库，隔离媒体浏览、扫描历史与播放记录。
+- 账号认证，支持 BZMedia 登录流程与 `X-Emby-Token` / `api_key` 令牌传递（兼容 Emby 客户端）；支持本地账号增删改，并按账号分配可见媒体库，隔离媒体浏览、扫描历史与播放记录。
 - 播放状态上报在返回 204 的同时持久化，管理端仅查询当前账号的播放记录，可按条目与动作筛选。
 - 内置中文 Web 观影界面：媒体库筛选、搜索、重新扫描、观看记录查询、卡片列表与 HTML5 播放；支持素宣 / 星图 / 夜卷三套外观。
 - 独立管理端 `/admin`：管理概览、扫描任务历史、播放记录查询、用户增删改；支持素宣 / 星图 / 夜卷三套外观。
@@ -43,12 +43,12 @@ BZMedia/
 │   │   └── naming.rs          # 文件名解析
 │   └── server/
 │       ├── mod.rs             # 路由装配与应用状态
-│       ├── auth.rs            # Emby 令牌提取与认证提取器
+│       ├── auth.rs            # 令牌提取与认证提取器
 │       ├── stream.rs          # 文件直连、Range 解析与 MIME 映射
 │       ├── ui.rs              # 观影与管理端静态产物托管
-│       └── emby/              # Emby API 兼容层
+│       └── emby/              # BZMedia API 兼容层
 │           ├── mod.rs         # 路由表
-│           ├── dto.rs         # Emby JSON 字段映射
+│           ├── dto.rs         # API JSON 字段映射
 │           ├── system.rs      # 系统信息、重扫、扫描历史与播放记录查询
 │           ├── users.rs       # 用户与登录、增删改
 │           ├── library.rs     # 媒体库与视图
@@ -59,7 +59,7 @@ BZMedia/
 ├── web/                       # Vue 3 + Vite 观影前端
 │   ├── index.html
 │   ├── vite.config.js
-│   └── src/{main.js,App.vue,api.js,theme.css,style.css,components/}
+│   └── src/{main.js,theme.js,App.vue,api.js,theme.css,style.css,components/,views/}
 ├── admin/                     # Vue 3 + TS + Vite + Naive UI 管理端
 │   ├── index.html / package.json / vite.config.ts / tsconfig.json
 │   └── src/{main.ts,App.vue,api.ts,theme.ts,styles/,components/,views/}
@@ -90,7 +90,7 @@ cargo build --release
 ```
 
 打开 `http://127.0.0.1:8080` 使用观影界面，打开 `http://127.0.0.1:8080/admin` 使用管理界面；
-Emby API 挂载在 `http://127.0.0.1:8080/emby`（同时兼容无前缀路径）。
+BZMedia API 挂载在 `http://127.0.0.1:8080/emby`（同时兼容无前缀路径）。
 
 开发时可在 `web/` 执行 `npm run dev`、在 `admin/` 执行 `npm run dev`，Vite 会将 `/emby` 与 `/health` 代理到 `127.0.0.1:8080`。
 
@@ -115,10 +115,10 @@ Emby API 挂载在 `http://127.0.0.1:8080/emby`（同时兼容无前缀路径）
 本服务面向可信家庭网络，不提供 TLS；账号间媒体库与历史记录相互隔离，但不提供角色体系，不建议直接暴露到公网。
 首次启动时，`[auth]` 创建的管理员账号拥有全部媒体库；之后在管理端为每个账号分配可见库。静态 `api_key` 视为首个启用管理员的访问凭据。
 
-## Emby API 兼容范围
+## BZMedia API 兼容范围
 
-以下为核心子集，字段采用 Emby 的 PascalCase 命名；路径同时支持 `/emby` 前缀与无前缀。
-带「BZMedia 扩展」标记的接口是为管理端补充的能力，不冲突标准 Emby 路由。
+以下为核心子集，字段采用 PascalCase 命名；路径同时支持 `/emby` 前缀与无前缀，兼容常见 Emby 客户端。
+带「BZMedia 扩展」标记的接口是为管理端补充的能力，不冲突标准路由。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -138,11 +138,11 @@ Emby API 挂载在 `http://127.0.0.1:8080/emby`（同时兼容无前缀路径）
 | GET | `/System/PlaybackHistory` | BZMedia 扩展：查询当前账号的播放记录，支持 `ItemId` / `Action` / `StartIndex` / `Limit`（上限由 `max_playback_history` 配置） |
 | GET | `/health` | BZMedia 健康检查 |
 
-认证流程与官方 Emby 客户端一致：先 `GET /Users/Public` 获取用户名，
+认证流程兼容 Emby 客户端：先 `GET /Users/Public` 获取用户名，
 随后携带 `Authorization: Emby Client="...", Device="...", DeviceId="...", Version="..."`
 调用 `POST /Users/AuthenticateByName`（JSON 字段 `Username` 与 `Pw`），
 后续请求通过 `X-Emby-Token` 或 `?api_key=` 传递令牌。
-浏览器中的 `<video>` / `<img>` 标签无法附加自定义请求头，因此使用 Emby 同样支持的 `api_key` 查询参数。
+浏览器中的 `<video>` / `<img>` 标签无法附加自定义请求头，因此使用同样支持的 `api_key` 查询参数。
 
 所有 ID 均为基于稳定哈希生成的 GUID，重启后保持不变；JSON 响应不暴露宿主机文件路径。
 扫描不跟随符号链接，避免目录循环；只接受由索引映射出的路径，不接收用户传入的文件路径。
@@ -151,7 +151,7 @@ Emby API 挂载在 `http://127.0.0.1:8080/emby`（同时兼容无前缀路径）
 
 ## Web 前端选型
 
-- 观影前端 `web/`：**Vue 3 + Vite**（无 UI 组件库、无路由库、无状态管理库）。提供媒体浏览、详情、播放与观看记录页面，复用 `design-c` 三套外观令牌与切换口径（localStorage 键 `bzmedia-theme`），由后端直接托管。
+- 观影前端 `web/`：**Vue 3 + Naive UI + Vite**（无路由库、无状态管理库）。按 `design-c` 页面布局实现媒体浏览、详情、播放、历史与管理页面，沿用素宣 / 星图 / 夜卷三套外观与切换口径（localStorage 键 `bzmedia-theme`），由后端直接托管。
 - 管理界面 `admin/`：**Vue 3 + TypeScript + Vite + Naive UI**。表格、表单、弹窗与分页由组件库承担，页面布局与素宣 / 星图 / 夜卷三套外观沿用 `design-c` 设计令牌与切换口径（localStorage 键 `bzmedia-theme`）。
 - 两端统一通过 `/emby` 调用后端，不维护第二套业务接口。
 

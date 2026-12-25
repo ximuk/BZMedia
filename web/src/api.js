@@ -97,6 +97,11 @@ export function items(params = {}) {
   return request(`/Users/${getUserId()}/Items?${query.toString()}`);
 }
 export function rescan() { return request('/System/Scan', { method: 'POST' }); }
+export function scans(params = {}) {
+  const query = new URLSearchParams();
+  if (params.limit) query.set('Limit', String(params.limit));
+  return request('/System/Scans?' + query.toString());
+}
 
 // 以下接口属于转码 / 在线刮削 / 多用户扩展范围；后端尚未实现时会返回 404。
 export function refreshItem(id) {

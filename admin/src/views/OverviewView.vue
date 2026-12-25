@@ -73,7 +73,7 @@ onMounted(load);
     <div class="stat-grid">
       <div class="surface stat-card"><span class="stat-label">可见媒体库</span><strong class="stat-value">{{ libraries.length }}</strong><span class="stat-foot">{{ libraries.map((l) => l.Name).join(' · ') || '当前账号未分配媒体库' }}</span></div>
       <div class="surface stat-card"><span class="stat-label">已索引媒体</span><strong class="stat-value">{{ info?.SystemInfo?.ItemCount ?? 0 }}</strong><span class="stat-foot">仅统计可见媒体库</span></div>
-      <div class="surface stat-card"><span class="stat-label">服务版本</span><strong class="stat-value">{{ info?.Version ?? '0.1.0' }}</strong><span class="stat-foot">{{ info?.ProductName ?? 'BZMedia' }} · Emby API 核心子集</span></div>
+      <div class="surface stat-card"><span class="stat-label">服务版本</span><strong class="stat-value">{{ info?.Version ?? '0.1.0' }}</strong><span class="stat-foot">{{ info?.ProductName ?? 'BZMedia' }} · BZMedia API 核心子集</span></div>
     </div>
     <section class="admin-section" aria-labelledby="admin-lib-title">
       <div class="section-head"><div><h2 id="admin-lib-title">当前账号媒体库</h2><span class="section-sub">路径仅用于服务器扫描，前端不显示宿主机目录；共分配 {{ props.allowedLibraries.length }} 个库</span></div></div>

@@ -90,6 +90,6 @@ onMounted(load);
         :row-key="(row: PlaybackRecord) => row.id"
       />
     </div>
-    <div class="notice" style="margin-top: 16px;"><strong>说明：</strong>播放记录来自 Emby 兼容端点 Sessions/Playing、Progress、Stopped 的上报，按当前账号隔离、时间倒序展示，不包含宿主机路径。</div>
+    <div class="notice" style="margin-top: 16px;"><strong>说明：</strong>播放记录来自 BZMedia 兼容端点 Sessions/Playing、Progress、Stopped 的上报，按当前账号隔离、时间倒序展示，不包含宿主机路径。</div>
   </div>
 </template>

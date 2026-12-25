@@ -35,7 +35,7 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    println!("服务已启动：http://{addr}（Emby API：http://{addr}/emby）");
+    println!("服务已启动：http://{addr}（BZMedia API：http://{addr}/emby）");
 
     let all_library_ids = index
         .library_info()
