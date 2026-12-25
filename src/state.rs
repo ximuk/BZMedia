@@ -34,6 +34,14 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+/// 运行期可编辑的媒体库配置，持久化到 [server] data_dir/libraries.json。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LibraryConfig {
+    pub name: String,
+    pub kind: crate::config::LibraryKind,
+    pub path: PathBuf,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScanTask {
     pub id: String,
@@ -96,7 +104,13 @@ struct Persisted {
     users: Vec<LocalUser>,
 }
 
-/// 所有管理端状态的容器，由 `AppState` 共享。
+#[derive(Debug, Serialize, Deserialize)]
+struct PersistedLibraries {
+    #[serde(default)]
+    libraries: Vec<LibraryConfig>,
+}
+
+/// 所有管理端状态的容器，由 AppState 共享。
 pub struct RuntimeState {
     dir: PathBuf,
     max_scans: usize,
@@ -104,14 +118,42 @@ pub struct RuntimeState {
     scans: RwLock<Vec<ScanTask>>,
     playbacks: RwLock<Vec<PlaybackRecord>>,
     users: RwLock<Vec<LocalUser>>,
+    libraries: RwLock<Vec<LibraryConfig>>,
     write_lock: Mutex<()>,
+}
+
+fn write_atomic(path: &Path, json: &str) -> Result<(), String> {
+    let tmp = path.with_extension("json.tmp");
+    let mut f =
+        fs::File::create(&tmp).map_err(|e| format!("无法写入临时文件 {}: {e}", tmp.display()))?;
+    f.write_all(json.as_bytes())
+        .and_then(|_| f.sync_all())
+        .map_err(|e| format!("无法写入文件: {e}"))?;
+    drop(f);
+    fs::rename(&tmp, path).map_err(|e| format!("无法替换文件 {}: {e}", path.display()))
+}
+
+impl RuntimeState {
+    /// 新增/编辑媒体库时同步给启用中的管理员账号，保证管理员始终可见所有库。
+    fn sync_admin_libraries(&self, libraries: &[LibraryConfig]) {
+        if let Ok(mut users) = self.users.write() {
+            let all_ids: Vec<String> = libraries.iter().map(crate::media::library_id).collect();
+            for user in users.iter_mut().filter(|u| u.is_administrator) {
+                user.library_ids = all_ids
+                    .iter()
+                    .filter(|id| user.library_ids.contains(id) || user.is_administrator)
+                    .cloned()
+                    .collect();
+            }
+        }
+    }
 }
 
 impl RuntimeState {
     pub fn load(
         dir: &Path,
         auth: &AuthConfig,
-        all_library_ids: &[String],
+        initial_libraries: &[LibraryConfig],
         max_scans: usize,
         max_playbacks: usize,
     ) -> Result<Self, String> {
@@ -126,6 +168,17 @@ impl RuntimeState {
             Persisted::default()
         };
         let mut users = persisted.users;
+        let libraries_file = dir.join("libraries.json");
+        let libraries = if libraries_file.is_file() {
+            let text = fs::read_to_string(&libraries_file)
+                .map_err(|e| format!("无法读取媒体库配置 {}: {e}", libraries_file.display()))?;
+            let parsed: PersistedLibraries = serde_json::from_str(&text)
+                .map_err(|e| format!("媒体库配置格式错误 {}: {e}", libraries_file.display()))?;
+            parsed.libraries
+        } else {
+            initial_libraries.to_vec()
+        };
+        let all_library_ids: Vec<String> = libraries.iter().map(crate::media::library_id).collect();
         if users.is_empty() {
             users.push(LocalUser {
                 id: auth.user_id(),
@@ -146,9 +199,11 @@ impl RuntimeState {
             scans: RwLock::new(scans),
             playbacks: RwLock::new(playbacks),
             users: RwLock::new(users),
+            libraries: RwLock::new(libraries),
             write_lock: Mutex::new(()),
         };
         state.persist()?;
+        state.persist_libraries()?;
         Ok(state)
     }
 
@@ -176,16 +231,22 @@ impl RuntimeState {
         };
         let json =
             serde_json::to_string_pretty(&data).map_err(|e| format!("无法序列化状态: {e}"))?;
-        let tmp = self.dir.join("state.json.tmp");
-        let mut f = fs::File::create(&tmp)
-            .map_err(|e| format!("无法写入临时状态文件 {}: {e}", tmp.display()))?;
-        f.write_all(json.as_bytes())
-            .and_then(|_| f.sync_all())
-            .map_err(|e| format!("无法写入状态文件: {e}"))?;
-        drop(f);
-        fs::rename(&tmp, self.dir.join("state.json"))
-            .map_err(|e| format!("无法替换状态文件: {e}"))?;
-        Ok(())
+        write_atomic(&self.dir.join("state.json"), &json)
+    }
+
+    fn persist_libraries(&self) -> Result<(), String> {
+        let _guard = self
+            .write_lock
+            .lock()
+            .map_err(|_| "状态写入锁已损坏".to_owned())?;
+        let libraries = self
+            .libraries
+            .read()
+            .map_err(|_| "媒体库配置锁已损坏".to_owned())?
+            .clone();
+        let json = serde_json::to_string_pretty(&PersistedLibraries { libraries })
+            .map_err(|e| format!("无法序列化媒体库配置: {e}"))?;
+        write_atomic(&self.dir.join("libraries.json"), &json)
     }
 
     pub fn begin_scan(&self, user_id: &str, libraries: usize) -> (String, u64) {
@@ -427,5 +488,99 @@ impl RuntimeState {
         auth.username = primary.name.clone();
         auth.password = primary.password.clone();
         Ok(())
+    }
+
+    /// 当前持久化的媒体库配置（按配置顺序）。
+    pub fn libraries(&self) -> Result<Vec<LibraryConfig>, String> {
+        Ok(self
+            .libraries
+            .read()
+            .map_err(|_| "媒体库配置锁已损坏".to_owned())?
+            .clone())
+    }
+
+    pub fn add_library(&self, lib: LibraryConfig) -> Result<LibraryConfig, String> {
+        crate::config::validate_library(&lib)?;
+        let mut updated = self.libraries()?;
+        let new_id = crate::media::library_id(&lib);
+        if updated
+            .iter()
+            .any(|l| crate::media::library_id(l) == new_id)
+        {
+            return Err("同名同路径的媒体库已存在".to_owned());
+        }
+        updated.push(lib.clone());
+        self.sync_admin_libraries(&updated);
+        self.replace_libraries(updated)?;
+        Ok(lib)
+    }
+
+    pub fn update_library(
+        &self,
+        id: &str,
+        name: &str,
+        kind: crate::config::LibraryKind,
+        path: &Path,
+    ) -> Result<LibraryConfig, String> {
+        let updated_lib = LibraryConfig {
+            name: name.trim().to_owned(),
+            kind,
+            path: path.to_path_buf(),
+        };
+        crate::config::validate_library(&updated_lib)?;
+        let mut updated = self.libraries()?;
+        let pos = updated
+            .iter()
+            .position(|l| crate::media::library_id(l) == id)
+            .ok_or_else(|| "媒体库不存在".to_owned())?;
+        let new_id = crate::media::library_id(&updated_lib);
+        if updated
+            .iter()
+            .enumerate()
+            .any(|(i, l)| i != pos && crate::media::library_id(l) == new_id)
+        {
+            return Err("同名同路径的媒体库已存在".to_owned());
+        }
+        updated[pos] = updated_lib.clone();
+        if new_id != id {
+            if let Ok(mut users) = self.users.write() {
+                for user in users.iter_mut() {
+                    for assigned in &mut user.library_ids {
+                        if assigned == id {
+                            *assigned = new_id.clone();
+                        }
+                    }
+                }
+            }
+        }
+        self.sync_admin_libraries(&updated);
+        self.replace_libraries(updated)?;
+        Ok(updated_lib)
+    }
+
+    pub fn delete_library(&self, id: &str) -> Result<(), String> {
+        let mut updated = self.libraries()?;
+        if !updated.iter().any(|l| crate::media::library_id(l) == id) {
+            return Err("媒体库不存在".to_owned());
+        }
+        updated.retain(|l| crate::media::library_id(l) != id);
+        if let Ok(mut users) = self.users.write() {
+            for user in users.iter_mut() {
+                user.library_ids.retain(|v| v != id);
+            }
+        }
+        self.replace_libraries(updated)
+    }
+
+    fn replace_libraries(&self, libraries: Vec<LibraryConfig>) -> Result<(), String> {
+        {
+            let mut guard = self
+                .libraries
+                .write()
+                .map_err(|_| "媒体库配置锁已损坏".to_owned())?;
+            *guard = libraries;
+        }
+        self.persist_libraries()?;
+        self.persist()
     }
 }

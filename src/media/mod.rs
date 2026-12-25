@@ -1,7 +1,10 @@
 pub mod model;
 pub mod naming;
 
-use crate::config::{Config, LibraryConfig, LibraryKind};
+use crate::{
+    config::{Config, LibraryKind},
+    state::LibraryConfig,
+};
 use model::{IndexedItem, ItemKind, LibraryInfo, MediaItem};
 use std::{
     cmp::Ordering,
@@ -22,11 +25,11 @@ pub struct MediaIndex {
 }
 
 impl MediaIndex {
-    pub fn scan(config: &Config) -> Self {
-        let mut libraries = Vec::with_capacity(config.libraries.len());
+    pub fn scan(config: &Config, libraries: &[LibraryConfig]) -> Self {
+        let mut result = Vec::with_capacity(libraries.len());
         let mut by_id = HashMap::new();
 
-        for (lib_idx, lib) in config.libraries.iter().enumerate() {
+        for (lib_idx, lib) in libraries.iter().enumerate() {
             let lib_id = library_id(lib);
             let mut items = Vec::new();
             walk(&lib.path, lib, &config.scan.extensions, &mut items);
@@ -35,7 +38,7 @@ impl MediaIndex {
             for (item_idx, indexed) in items.iter().enumerate() {
                 by_id.insert(indexed.item.id.clone(), (lib_idx, item_idx));
             }
-            libraries.push(MediaLibrary {
+            result.push(MediaLibrary {
                 info: LibraryInfo {
                     id: lib_id,
                     name: lib.name.clone(),
@@ -46,7 +49,10 @@ impl MediaIndex {
             });
         }
 
-        Self { libraries, by_id }
+        Self {
+            libraries: result,
+            by_id,
+        }
     }
 
     pub fn library_info(&self) -> Vec<LibraryInfo> {
@@ -114,7 +120,7 @@ impl MediaIndex {
     }
 }
 
-pub fn library_id(lib: &LibraryConfig) -> String {
+pub fn library_id(lib: &crate::state::LibraryConfig) -> String {
     crate::id::stable_guid(&format!("bzmedia-lib:{}:{}", lib.name, lib.path.display()))
 }
 

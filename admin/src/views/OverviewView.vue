@@ -4,8 +4,8 @@ import { NButton, useMessage } from 'naive-ui';
 import { ApiError, request, type ItemsResult, type LibraryView, type ScanTask, type SystemInfo } from '../api';
 import BrandMark from '../components/BrandMark.vue';
 
-const props = defineProps<{ allowedLibraries: string[] }>();
-const emit = defineEmits<{ rescan: [] }>();
+const props = defineProps<{ allowedLibraries: string[]; isAdmin: boolean }>();
+const emit = defineEmits<{ rescan: []; manageLibraries: [] }>();
 const message = useMessage();
 const info = ref<SystemInfo | null>(null);
 const libraries = ref<LibraryView[]>([]);
@@ -63,12 +63,13 @@ onMounted(load);
   <div v-else>
     <div class="admin-hero surface">
       <div>
-        <div class="admin-kicker">服务状态 · 当前账号可见范围</div>
+        <div class="admin-kicker">服务状态 · 当前账号可见范围{{ props.isAdmin ? ' · 管理员' : '' }}</div>
         <h2>本地媒体索引</h2>
-        <p>仅显示当前账号分配的媒体库；重新扫描只重建可见库的索引，不影响媒体文件。</p>
+        <p v-if="props.isAdmin">新增、编辑或删除媒体库目录请前往「媒体库管理」；重新扫描只重建可见库索引，不影响媒体文件。</p>
+        <p v-else>仅显示当前账号分配的媒体库；重新扫描只重建可见库的索引，不影响媒体文件。</p>
         <p v-if="lastScan" class="muted-text">最近扫描：{{ lastScan.ok ? '成功' : '失败' }} · {{ lastScan.items }} 个条目 · {{ new Date(lastScan.finished_at ?? lastScan.started_at).toLocaleString('zh-CN') }}</p>
       </div>
-      <n-button type="primary" :loading="busy" @click="rescan">重新扫描</n-button>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;"><n-button v-if="props.isAdmin" secondary @click="emit('manageLibraries')">媒体库管理</n-button><n-button type="primary" :loading="busy" @click="rescan">重新扫描</n-button></div>
     </div>
     <div class="stat-grid">
       <div class="surface stat-card"><span class="stat-label">可见媒体库</span><strong class="stat-value">{{ libraries.length }}</strong><span class="stat-foot">{{ libraries.map((l) => l.Name).join(' · ') || '当前账号未分配媒体库' }}</span></div>
@@ -76,7 +77,7 @@ onMounted(load);
       <div class="surface stat-card"><span class="stat-label">服务版本</span><strong class="stat-value">{{ info?.Version ?? '0.1.0' }}</strong><span class="stat-foot">{{ info?.ProductName ?? 'BZMedia' }} · BZMedia API 核心子集</span></div>
     </div>
     <section class="admin-section" aria-labelledby="admin-lib-title">
-      <div class="section-head"><div><h2 id="admin-lib-title">当前账号媒体库</h2><span class="section-sub">路径仅用于服务器扫描，前端不显示宿主机目录；共分配 {{ props.allowedLibraries.length }} 个库</span></div></div>
+      <div class="section-head"><div><h2 id="admin-lib-title">当前账号媒体库</h2><span class="section-sub">{{ props.isAdmin ? '管理员可在「媒体库管理」增删改目录；' : '路径仅用于服务器扫描；' }}共分配 {{ props.allowedLibraries.length }} 个库</span></div></div>
       <div class="surface lib-table">
         <div class="lib-row lib-row-head"><span>库名称</span><span>类型</span><span>条目数</span><span>状态</span></div>
         <div v-for="lib in libraries" :key="lib.Id" class="lib-row">
@@ -85,7 +86,7 @@ onMounted(load);
           <span class="num">{{ lib.ChildCount ?? 0 }}</span>
           <span class="tag-ok">已索引</span>
         </div>
-        <div v-if="!libraries.length" class="lib-row"><span class="muted-text" colspan="4">当前账号暂无可见媒体库</span></div>
+        <div v-if="!libraries.length" class="lib-row"><span class="muted-text" colspan="4">当前账号暂无可见媒体库（可在「媒体库管理」添加目录并分配）</span></div>
       </div>
     </section>
     <section class="admin-section" aria-labelledby="admin-act-title">

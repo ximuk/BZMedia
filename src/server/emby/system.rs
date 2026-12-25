@@ -58,7 +58,10 @@ fn system_info(state: &Arc<AppState>, full: bool, auth: Option<&Auth>) -> Value 
 pub async fn scan(auth: Auth, State(state): State<Arc<AppState>>) -> Result<Json<Value>, AppError> {
     let allowed = &auth.user.library_ids;
     let (task_id, started_at) = state.runtime.begin_scan(auth.user_id(), allowed.len());
-    let new_index = MediaIndex::scan(&state.config);
+    let new_index = MediaIndex::scan(
+        &state.config,
+        &state.runtime.libraries().map_err(AppError::Internal)?,
+    );
     let count = new_index
         .all_items()
         .filter(|item| auth.can_see_library(&item.item.library_id))

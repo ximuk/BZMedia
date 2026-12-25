@@ -1,6 +1,7 @@
 pub mod dto;
 pub mod images;
 pub mod items;
+pub mod libraries;
 pub mod library;
 pub mod sessions;
 pub mod system;
@@ -34,6 +35,14 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/Sessions/Playing/Progress", post(sessions::progress))
         .route("/Sessions/Playing/Stopped", post(sessions::stopped))
         .route("/Library/MediaFolders", get(library::media_folders))
+        .route(
+            "/Library/Libraries",
+            get(libraries::list).post(libraries::create),
+        )
+        .route(
+            "/Library/Libraries/{Id}",
+            axum::routing::put(libraries::update).delete(libraries::delete),
+        )
         .route(
             "/Library/VirtualFolders/Query",
             get(library::virtual_folders_query),

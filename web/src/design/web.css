@@ -1,0 +1,29 @@
+/* 观影端在 design-c 原样样式之上，仅补齐原生 button 默认底色与 Vue 挂载外壳；不改设计稿 */
+button { background: transparent; border: 0; padding: 0; color: inherit; }
+#app { min-height: 100vh; }
+.n-config-provider, .n-button, .n-select, .n-input, .n-data-table, .n-card, .n-alert, .n-tag, .n-empty, .n-spin {
+  --n-color: var(--surface-1);
+  --n-color-modal: var(--surface-1);
+  --n-color-popover: var(--surface-1);
+  --n-border-color: var(--line-strong);
+  --n-border: 1px solid var(--line-strong);
+  --n-text-color: var(--text-primary);
+  --n-text-color-base: var(--text-primary);
+  --n-text-color-1: var(--text-primary);
+  --n-text-color-2: var(--text-secondary);
+  --n-text-color-3: var(--text-muted);
+  --n-primary-color: var(--accent);
+  --n-primary-color-hover: var(--accent-strong);
+  --n-primary-color-pressed: var(--accent-strong);
+  --n-primary-color-suppl: var(--accent);
+  --n-body-color: var(--bg-base);
+  --n-card-color: var(--surface-1);
+  --n-table-color: var(--surface-1);
+  --n-input-color: var(--bg-deep);
+  --n-merged-color: var(--surface-1);
+  --n-merged-border-color: var(--line-strong);
+  --n-merged-text-color: var(--text-primary);
+  --n-merged-primary-color: var(--accent);
+}
+.shell-topbar .tb-search input { flex: 1; min-width: 0; width: 100%; background: transparent; border: 0; outline: none; color: var(--text-primary); font-size: var(--text-sm); }
+.shell-topbar .tb-search input::placeholder { color: var(--text-muted); }

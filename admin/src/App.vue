@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onMounted, ref } from 'vue';
 import {
   NButton,
   NConfigProvider,
   NDialogProvider,
   NMessageProvider,
   NAvatar,
+  NInput,
   darkTheme,
   type GlobalThemeOverrides,
 } from 'naive-ui';
@@ -15,21 +16,23 @@ import BrandMark from './components/BrandMark.vue';
 import ThemeSwitcher from './components/ThemeSwitcher.vue';
 
 
-type PageKey = 'overview' | 'scans' | 'playback' | 'users';
+type PageKey = 'overview' | 'libraries' | 'scans' | 'playback' | 'users';
 
 const NAV = [
   { key: 'overview' as const, label: '管理概览', section: '系统' },
+  { key: 'libraries' as const, label: '媒体库管理', section: '媒体库' },
   { key: 'scans' as const, label: '扫描任务历史', section: '维护' },
   { key: 'playback' as const, label: '播放记录查询', section: '维护' },
   { key: 'users' as const, label: '用户管理', section: '账号' },
 ];
 
 const page = ref<PageKey>('overview');
-const views: Record<PageKey, () => Promise<any>> = {
-  overview: () => import('./views/OverviewView.vue'),
-  scans: () => import('./views/ScansView.vue'),
-  playback: () => import('./views/PlaybackView.vue'),
-  users: () => import('./views/UsersView.vue'),
+const views: Record<PageKey, ReturnType<typeof defineAsyncComponent>> = {
+  overview: defineAsyncComponent(() => import('./views/OverviewView.vue')),
+  libraries: defineAsyncComponent(() => import('./views/LibraryManageView.vue')),
+  scans: defineAsyncComponent(() => import('./views/ScansView.vue')),
+  playback: defineAsyncComponent(() => import('./views/PlaybackView.vue')),
+  users: defineAsyncComponent(() => import('./views/UsersView.vue')),
 };
 const currentView = computed(() => views[page.value]);
 const authed = ref(false);
@@ -53,16 +56,16 @@ const themeOverrides = computed<GlobalThemeOverrides>(() => {
       primaryColorPressed: accent,
       primaryColorSuppl: accent,
       bodyColor: 'transparent',
-      cardColor: 'var(--surface-1)',
-      textColorBase: 'var(--text-primary)',
-      borderColor: 'var(--line)',
+      cardColor: isNight ? '#121b18' : theme.value === 'star' ? '#0e1c2b' : '#fffdf8',
+      textColorBase: isNight ? '#e7e0d0' : theme.value === 'star' ? '#e6f2ff' : '#15302b',
+      borderColor: isNight ? '#3a4c44' : theme.value === 'star' ? '#2a4258' : '#d9d3c5',
       borderRadius: '8px',
       fontFamily: 'var(--font-sans)',
     },
   };
 });
 const navLinks = computed(() =>
-  NAV.filter((item) => item.key !== 'users' || isAdmin.value)
+  NAV.filter((item) => (item.key !== 'users' && item.key !== 'libraries') || isAdmin.value)
     .map((item) => ({ ...item, href: '#/admin/' + item.key })),
 );
 
@@ -94,7 +97,7 @@ async function login(): Promise<void> {
     allowedLibraries.value = result.User.LibraryIds ?? [];
     authed.value = true;
     password.value = '';
-    if (page.value === 'users' && !isAdmin.value) go('overview');
+    if ((page.value === 'users' || page.value === 'libraries') && !isAdmin.value) go('overview');
   } catch (err) {
     loginError.value = err instanceof Error ? err.message : '登录失败';
   } finally {
@@ -126,7 +129,7 @@ onMounted(async () => {
     });
     isAdmin.value = result.User.IsAdministrator;
     allowedLibraries.value = result.User.LibraryIds ?? [];
-    if (page.value === 'users' && !isAdmin.value) go('overview');
+    if ((page.value === 'users' || page.value === 'libraries') && !isAdmin.value) go('overview');
     authed.value = true;
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
@@ -157,7 +160,7 @@ onMounted(async () => {
               <div style="display: grid; gap: 12px; margin-top: 16px;">
                 <label>
                   <span class="muted-text">用户名</span>
-                  <n-input v-model:value="username" placeholder="config.toml 中的用户名" autocomplete="username" />
+                  <n-input v-model:value="username" placeholder="用户名" autocomplete="username" />
                 </label>
                 <label>
                   <span class="muted-text">密码</span>
@@ -186,7 +189,7 @@ onMounted(async () => {
               <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 24px;">
                 <div><div class="admin-kicker">{{ currentNav.section }}</div><h1 style="margin: 0; font-size: var(--text-xl);">{{ currentNav.label }}</h1></div>
               </div>
-              <component :is="currentView" :allowed-libraries="allowedLibraries" @rescan="go('scans')" />
+              <component :is="currentView" :allowed-libraries="allowedLibraries" :is-admin="isAdmin" @rescan="go('scans')" @manage-libraries="go('libraries')" />
             </div>
           </div>
         </div>

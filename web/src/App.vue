@@ -1,23 +1,22 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
-import { useMessage } from 'naive-ui';
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue';
 import * as api from './api.js';
 import { appearance, applyTheme } from './theme.js';
 import LoginView from './components/LoginView.vue';
 import TopBar from './components/TopBar.vue';
-const HomeView = () => import('./components/HomeView.vue');
-const LibraryView = () => import('./components/LibraryView.vue');
-const DetailView = () => import('./components/DetailView.vue');
-const PlayerView = () => import('./components/PlayerView.vue');
-const HistoryView = () => import('./components/HistoryView.vue');
-const AdminView = () => import('./components/AdminView.vue');
+const HomeView = defineAsyncComponent(() => import('./components/HomeView.vue'));
+const LibraryView = defineAsyncComponent(() => import('./components/LibraryView.vue'));
+const DetailView = defineAsyncComponent(() => import('./components/DetailView.vue'));
+const PlayerView = defineAsyncComponent(() => import('./components/PlayerView.vue'));
+const HistoryView = defineAsyncComponent(() => import('./components/HistoryView.vue'));
+const AdminView = defineAsyncComponent(() => import('./components/AdminView.vue'));
 
-const message = useMessage();
 const loggedIn = ref(Boolean(api.getToken()));
 const serverName = ref('BZMedia');
 const version = ref('');
 const publicUsers = ref([]);
 const currentUser = ref('');
+const isAdmin = ref(false);
 const libraries = ref([]);
 const selectedLib = ref('');
 const search = ref('');
@@ -58,7 +57,6 @@ const libraryTitle = computed(() => {
 
 function showNotice(text) {
   notice.value = text;
-  message.success(text);
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { notice.value = ''; }, 4000);
 }
@@ -115,7 +113,10 @@ async function loadAll() {
     if (users) {
       publicUsers.value = Array.isArray(users) ? users : (users.Items || []);
       const me = publicUsers.value.find((u) => u.Id === api.getUserId());
-      if (me) currentUser.value = me.Name;
+      if (me) {
+        currentUser.value = me.Name;
+        isAdmin.value = Boolean(me.IsAdministrator);
+      }
     }
     if (view.value === 'home') await loadItems();
     else if (view.value === 'library') await loadItems();
@@ -128,6 +129,7 @@ async function login(username, password) {
   await guard(async () => {
     const user = await api.login(username, password);
     currentUser.value = user.Name || username;
+    isAdmin.value = Boolean(user.IsAdministrator);
     loggedIn.value = true;
     view.value = 'home';
     await loadAll();
@@ -140,6 +142,7 @@ async function logout() {
     await api.logout();
     loggedIn.value = false;
     currentUser.value = '';
+    isAdmin.value = false;
     resetBrowseState();
     libraries.value = [];
     detailItem.value = null;
@@ -264,7 +267,6 @@ onMounted(async () => {
 
   <div v-else class="app-shell">
     <TopBar
-      :theme="theme"
       :active="view === 'library' ? 'library' : view === 'history' ? 'history' : view === 'search' ? 'search' : view === 'admin' ? 'admin' : 'home'"
       :search="search"
       :username="currentUser"
@@ -281,7 +283,7 @@ onMounted(async () => {
 
     <div v-if="error && view !== 'detail'" class="state-box" role="alert">
       <div>{{ error }}</div>
-      <div class="state-actions"><n-button type="primary" @click="loadAll">重新加载</n-button></div>
+      <div class="state-actions"><button class="btn btn-primary" type="button" @click="loadAll">重新加载</button></div>
     </div>
     <div v-else-if="notice" class="toast" role="status">{{ notice }}</div>
 
@@ -292,6 +294,7 @@ onMounted(async () => {
       :loading="loading"
       :image-url="api.imageUrl"
       :scan-busy="scanBusy"
+      :is-admin="isAdmin"
       @open-library="openLibrary"
       @detail="openDetail"
       @play="play"
@@ -381,4 +384,3 @@ onMounted(async () => {
     <button v-for="t in [['star','星图'],['night','夜卷'],['plain','素宣']]" :key="t[0]" class="ts-btn" type="button" :aria-pressed="theme === t[0]" @click="applyTheme(t[0])">{{ t[1] }}</button>
   </aside>
 </template>
-

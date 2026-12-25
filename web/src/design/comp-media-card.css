@@ -1,0 +1,20 @@
+.media-card .fb-s1 { stop-color: var(--poster-fallback-a); }
+  .media-card .fb-s2 { stop-color: var(--poster-fallback-b); }
+  .media-card .fb-cloud { stroke: var(--poster-ink); stroke-opacity: .34; }
+  .media-card .fb-seal { stroke: var(--poster-seal); stroke-opacity: .42; }
+  .media-card { position: relative; min-width: 0; }
+  .media-card .mc-link { display: block; color: inherit; text-decoration: none; border-radius: var(--radius-md); transition: transform var(--dur-mid) var(--ease); }
+  .media-card .mc-link:hover { transform: var(--card-lift); }
+  .media-card .mc-link:active { transform: scale(.97); }
+  .media-card .mc-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+  .media-card .mc-poster::after { content: ""; position: absolute; inset: auto 0 0; height: 28%; background: linear-gradient(0deg, var(--poster-shade), transparent); pointer-events: none; }
+  .media-card .mc-poster { position: relative; display: block; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--line-strong); box-shadow: var(--shadow-sm); }
+  .media-card .mc-fallback { width: 100%; height: 100%; display: block; }
+  .media-card .mc-type { position: absolute; left: var(--space-2); top: var(--space-2); padding: 2px 8px; border-radius: var(--radius-pill); background: var(--chip-bg); border: 1px solid var(--line-strong); color: var(--accent-strong); font-size: var(--text-xs); line-height: 18px; }
+  .media-card .mc-meta { display: block; padding: var(--space-2) var(--space-1) 0; }
+  .media-card .mc-title { display: block; font-size: var(--text-base); font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .media-card .mc-sub { display: block; margin-top: 2px; font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .media-card .mc-link:hover .mc-title { color: var(--accent-strong); } .media-card .mc-link:hover .mc-poster { border-color: var(--line-strong); }
+  .media-card .mc-fav { position: absolute; right: var(--space-2); top: var(--space-2); width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--radius-pill); background: var(--chip-bg); color: var(--text-primary); cursor: pointer; }
+  .media-card .mc-fav:hover { color: var(--gold); } .media-card .mc-fav[aria-pressed="true"] { color: var(--gold); } .media-card .mc-fav[aria-pressed="true"] svg { fill: currentColor; }
+  .media-card .mc-fav:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

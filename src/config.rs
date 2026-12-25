@@ -13,6 +13,8 @@ pub struct Config {
     pub scan: ScanConfig,
     #[serde(default)]
     pub auth: AuthConfig,
+    /// 兼容旧配置中的静态媒体库；新部署默认 0 库，运行期库列表持久化在 libraries.json。
+    #[serde(default)]
     pub libraries: Vec<LibraryConfig>,
 }
 
@@ -95,12 +97,7 @@ impl AuthConfig {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct LibraryConfig {
-    pub name: String,
-    pub kind: LibraryKind,
-    pub path: PathBuf,
-}
+pub use crate::state::LibraryConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -170,9 +167,6 @@ impl Config {
         let mut config: Self = toml::from_str(&text)
             .map_err(|e| format!("配置文件格式错误 {}: {e}", path.display()))?;
 
-        if config.libraries.is_empty() {
-            return Err("配置文件中没有定义任何 [[libraries]]".to_owned());
-        }
         if config.auth.username.trim().is_empty() {
             return Err("[auth] username 不能为空".to_owned());
         }
@@ -190,15 +184,7 @@ impl Config {
             ));
         }
         for lib in &config.libraries {
-            if lib.name.trim().is_empty() {
-                return Err("媒体库名称不能为空".to_owned());
-            }
-            if !lib.path.is_dir() {
-                return Err(format!(
-                    "媒体库目录不存在或不是目录: {}",
-                    lib.path.display()
-                ));
-            }
+            validate_library(lib)?;
         }
 
         config.scan.extensions = config
@@ -230,4 +216,17 @@ pub fn config_path_from_args() -> PathBuf {
         }
     }
     PathBuf::from("config.toml")
+}
+/// 校验静态或运行期媒体库配置。
+pub fn validate_library(lib: &LibraryConfig) -> Result<(), String> {
+    if lib.name.trim().is_empty() {
+        return Err("媒体库名称不能为空".to_owned());
+    }
+    if !lib.path.is_dir() {
+        return Err(format!(
+            "媒体库目录不存在或不是目录: {}",
+            lib.path.display()
+        ));
+    }
+    Ok(())
 }

@@ -7,7 +7,7 @@ port = 8080
 web_dir = "web/dist"
 # 管理端静态产物目录（构建 admin/ 后由后端托管于 /admin）
 admin_dir = "admin/dist"
-# 扫描历史、播放记录与本地账号的持久化目录
+# 媒体库配置、扫描历史、播放记录与本地账号的持久化目录
 data_dir = "data"
 # 每个账号最多保留的扫描任务历史与播放记录条数（范围 1..=10000）
 max_scan_history = 200
@@ -20,15 +20,14 @@ password = ""
 # 可选：留空时仅接受登录接口下发的 AccessToken
 api_key = ""
 
-[[libraries]]
-name = "电影"
-kind = "movie"
-path = "./media/movies"
-
-[[libraries]]
-name = "剧集"
-kind = "tv"
-path = "./media/tv"
+# 全新安装默认创建 0 个媒体库，不自动挂载示例目录。
+# 启动后前往管理端「媒体库管理」自行新增、编辑或删除本地媒体库目录；
+# 配置持久化于 data_dir/libraries.json，重启后保持不变。
+# config.toml 中的 [[libraries]] 仅用于兼容旧配置或首次初始化迁移，可留空：
+# [[libraries]]
+# name = "电影"
+# kind = "movie"
+# path = "./media/movies"
 
 # 可选：自定义可扫描的视频扩展名（不区分大小写）
 # [scan]

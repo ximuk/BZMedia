@@ -69,3 +69,14 @@
   .lib-row { grid-template-columns: 1.5fr .8fr .6fr 1fr; gap: var(--space-2); padding: 0 var(--space-3); font-size: var(--text-sm); }
   .act-row { flex-direction: column; align-items: flex-start; padding: var(--space-3) 0; }
 }
+.lib-manage-table { overflow: hidden; }
+.lib-manage-row { display: grid; grid-template-columns: 1.1fr .7fr 2.2fr 1fr; align-items: center; gap: var(--space-3); min-height: 60px; padding: 0 var(--space-5); border-top: 1px solid var(--line); font-size: var(--text-base); }
+.lib-manage-row-head { min-height: 44px; border-top: 0; background: var(--surface-2); color: var(--text-muted); font-size: var(--text-sm); }
+.lib-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); font-size: var(--text-sm); }
+.lib-ops { display: flex; gap: var(--space-1); justify-content: flex-end; }
+.lib-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); padding: var(--space-10) var(--space-4); text-align: center; }
+.lib-empty p { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.lib-form { display: grid; gap: var(--space-4); }
+.lib-form label { display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); }
+.lib-form-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
+@media (max-width: 900px) { .lib-manage-row { grid-template-columns: 1fr .8fr 1.4fr; gap: var(--space-2); padding: var(--space-3); } .lib-manage-row-head { display: none; } .lib-manage-row > span:nth-child(2)::before { content: "类型："; } .lib-manage-row > span:nth-child(3)::before { content: "目录："; } }

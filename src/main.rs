@@ -11,7 +11,7 @@ use std::sync::{Arc, RwLock};
 #[tokio::main]
 async fn main() {
     let config_path = config::config_path_from_args();
-    let config = match Config::load(&config_path) {
+    let mut config = match Config::load(&config_path) {
         Ok(config) => config,
         Err(err) => {
             eprintln!("[error] {err}");
@@ -19,13 +19,6 @@ async fn main() {
             std::process::exit(1);
         }
     };
-
-    let index = MediaIndex::scan(&config);
-    let total: usize = index.all_items().count();
-    println!(
-        "BZMedia 已索引 {} 个媒体库，共 {total} 个媒体文件",
-        config.libraries.len()
-    );
 
     let addr = format!("{}:{}", config.server.host, config.server.port);
     let listener = match tokio::net::TcpListener::bind(&addr).await {
@@ -37,16 +30,12 @@ async fn main() {
     };
     println!("服务已启动：http://{addr}（BZMedia API：http://{addr}/emby）");
 
-    let all_library_ids = index
-        .library_info()
-        .into_iter()
-        .map(|l| l.id)
-        .collect::<Vec<_>>();
-    let mut config = config;
+    let libraries = config.libraries.clone();
+    config.libraries.clear();
     let runtime = match state::RuntimeState::load(
         &config.server.data_dir,
         &config.auth,
-        &all_library_ids,
+        &libraries,
         config.server.max_scan_history,
         config.server.max_playback_history,
     ) {
@@ -60,6 +49,13 @@ async fn main() {
         eprintln!("[error] {err}");
         std::process::exit(1);
     }
+    let index = MediaIndex::scan(&config, &runtime.libraries().unwrap_or_default());
+    let total: usize = index.all_items().count();
+    println!(
+        "BZMedia 已索引 {} 个媒体库，共 {total} 个媒体文件",
+        runtime.libraries().map(|l| l.len()).unwrap_or(0)
+    );
+
     let state = Arc::new(server::AppState {
         config,
         index: RwLock::new(index),
