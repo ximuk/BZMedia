@@ -80,3 +80,58 @@
 .lib-form label { display: grid; gap: var(--space-2); font-size: var(--text-sm); color: var(--text-secondary); }
 .lib-form-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 @media (max-width: 900px) { .lib-manage-row { grid-template-columns: 1fr .8fr 1.4fr; gap: var(--space-2); padding: var(--space-3); } .lib-manage-row-head { display: none; } .lib-manage-row > span:nth-child(2)::before { content: "类型："; } .lib-manage-row > span:nth-child(3)::before { content: "目录："; } }
+/* Lux 式控制台信息架构，仅使用 BZMedia 自有语义令牌 */
+.admin-workspace { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100vh; }
+.admin-sidebar { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-5) var(--space-4); border-right: 1px solid var(--line); background: var(--surface-1); }
+.admin-sidebar-brand { display: flex; align-items: center; gap: 10px; color: var(--accent); }
+.admin-sidebar-brand strong { display: block; color: var(--text-primary); font-size: var(--text-base); }
+.admin-sidebar-brand span { display: block; color: var(--text-muted); font-size: var(--text-xs); }
+.admin-sidebar-nav { display: flex; flex-direction: column; gap: 4px; }
+.admin-sidebar-nav a { display: flex; align-items: center; min-height: 44px; padding: 0 var(--space-4); border-radius: var(--radius-sm); color: var(--text-secondary); text-decoration: none; font-size: var(--text-base); font-weight: 500; }
+.admin-sidebar-nav a:hover { background: var(--surface-2); color: var(--text-primary); }
+.admin-sidebar-nav a.active { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; }
+.admin-sidebar-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); font-size: var(--text-sm); }
+.admin-content { padding: var(--space-7) var(--space-8); max-width: 1440px; width: 100%; margin: 0 auto; }
+.admin-content-head { margin-bottom: var(--space-5); }
+.admin-content-head h1 { margin: 2px 0 0; font-size: var(--text-xl); }
+.dash-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-5) var(--space-6); margin-bottom: var(--space-5); }
+.dash-title { display: flex; align-items: center; gap: var(--space-3); color: var(--accent); }
+.dash-title h1 { margin: 0; color: var(--text-primary); font-size: var(--text-xl); }
+.dash-title p { margin: 0; color: var(--text-muted); font-size: var(--text-sm); }
+.dash-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-5); font-size: var(--text-sm); color: var(--text-secondary); }
+.dot-ok { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--success); }
+.dash-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dash-head .tag-ok { background: var(--accent-soft); color: var(--accent-strong); border-radius: var(--radius-pill); padding: 4px 12px; }
+.dash-list { padding: 0 var(--space-5); }
+.dash-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 52px; border-top: 1px solid var(--line); font-size: var(--text-sm); }
+.dash-row:first-child { border-top: 0; }
+.dash-row-main { color: var(--text-primary); font-weight: 500; }
+.lib-toolbar-actions { display: flex; gap: var(--space-2); }
+.lib-path-row { display: flex; gap: var(--space-2); }
+.lib-path-row>.n-input { flex: 1; }
+.dir-picker { position: fixed; inset: 0; z-index: 3000; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-6); background: var(--surface-1); }
+.dir-picker-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+.dir-picker-head strong { display: block; font-size: var(--text-lg); }
+.dir-picker-head span { font-size: var(--text-sm); }
+.dir-picker-path { display: flex; gap: var(--space-2); }
+.dir-picker-path>.n-input { flex: 1; }
+.dir-picker-list { flex: 1; overflow: auto; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.dir-picker-item { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 44px; padding: 0 var(--space-3); border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text-primary); text-align: left; font: inherit; cursor: pointer; }
+.dir-picker-item:hover { background: var(--surface-2); }
+.dir-icon { color: var(--gold); }
+.dir-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dir-picker-empty { padding: var(--space-6); text-align: center; }
+.dir-picker-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); }
+@media (max-width: 900px) {
+  .admin-workspace { grid-template-columns: 1fr; }
+  .admin-sidebar { padding: var(--space-3); }
+  .admin-sidebar-nav { flex-direction: row; flex-wrap: wrap; }
+  .admin-sidebar-foot { margin-top: 0; }
+  .admin-content { padding: var(--space-4); }
+  .dash-head { flex-direction: column; align-items: flex-start; padding: var(--space-4); }
+  .dash-meta { gap: var(--space-3); }
+  .dash-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lib-toolbar-actions { flex-wrap: wrap; }
+  .dir-picker { padding: var(--space-3); }
+  .dir-picker-path, .dir-picker-foot { flex-wrap: wrap; }
+}

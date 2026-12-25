@@ -23,7 +23,7 @@
 - 账号认证，支持 BZMedia 登录流程与 `X-Emby-Token` / `api_key` 令牌传递（兼容 Emby 客户端）；支持本地账号增删改，并按账号分配可见媒体库，隔离媒体浏览、扫描历史与播放记录。
 - 播放状态上报在返回 204 的同时持久化，管理端仅查询当前账号的播放记录，可按条目与动作筛选。
 - 内置中文 Web 观影界面：空媒体库空态、媒体库筛选、搜索、重新扫描、观看记录查询、卡片列表与 HTML5 播放；支持素宣 / 星图 / 夜卷三套外观。
-- 独立管理端 `/admin`：管理概览、媒体库目录增删改、扫描任务历史、播放记录查询、用户增删改；支持素宣 / 星图 / 夜卷三套外观。
+- 独立管理端 `/admin`：左侧栏控制台布局（在线状态、版本、运行时长、可见媒体库/电影/剧集/账号统计、最近播放与活跃状况）、媒体库目录增删改（含只读服务器目录浏览）、扫描任务历史、播放记录查询、用户增删改；支持素宣 / 星图 / 夜卷三套外观。
 
 ## 目录结构
 
@@ -50,6 +50,8 @@ BZMedia/
 │           ├── mod.rs         # 路由表
 │           ├── dto.rs         # API JSON 字段映射
 │           ├── system.rs      # 系统信息、重扫、扫描历史与播放记录查询
+│           ├── libraries.rs   # 媒体库目录增删改与持久化
+│           ├── admin.rs       # 管理仪表盘与只读目录浏览
 │           ├── users.rs       # 用户与登录、增删改
 │           ├── library.rs     # 媒体库与视图
 │           ├── items.rs       # 媒体条目与分页查询
@@ -62,7 +64,7 @@ BZMedia/
 │   └── src/{main.js,theme.js,App.vue,api.js,design/,components/}
 ├── admin/                     # Vue 3 + TS + Vite + Naive UI 管理端
 │   ├── index.html / package.json / vite.config.ts / tsconfig.json
-│   └── src/{main.ts,App.vue,api.ts,theme.ts,styles/,components/,views/}
+│   └── src/{main.ts,App.vue,api.ts,theme.ts,styles/,components/DirectoryPicker.vue,views/}
 ├── brand/                     # 「BZMedia」Logo 主文件、变体与 Web 图标
 ├── design/ / design-b/ / design-c/  # 界面视觉设计稿（星图 / 夜卷 / 素宣）
 ├── .gitignore
@@ -137,6 +139,8 @@ BZMedia API 挂载在 `http://127.0.0.1:8080/emby`（同时兼容无前缀路径
 | POST | `/System/Scan` | BZMedia 扩展：重建内存索引并记录任务历史 |
 | GET / POST | `/Library/Libraries` | BZMedia 扩展：查询/新增媒体库目录（仅管理员可写） |
 | PUT / DELETE | `/Library/Libraries/{Id}` | BZMedia 扩展：编辑/删除媒体库目录，索引与账号授权同步更新 |
+| GET | `/System/Dashboard` | BZMedia 扩展：管理员仪表盘统计、最近播放与活跃状况 |
+| GET | `/System/DirectoryBrowse` | BZMedia 扩展：只读列举服务器子目录（仅管理员，`?path=` 可省略） |
 | GET | `/System/Scans` | BZMedia 扩展：查询当前账号的扫描任务历史（上限由 `max_scan_history` 配置） |
 | GET | `/System/PlaybackHistory` | BZMedia 扩展：查询当前账号的播放记录，支持 `ItemId` / `Action` / `StartIndex` / `Limit`（上限由 `max_playback_history` 配置） |
 | GET | `/health` | BZMedia 健康检查 |
@@ -149,6 +153,7 @@ BZMedia API 挂载在 `http://127.0.0.1:8080/emby`（同时兼容无前缀路径
 
 所有 ID 均为基于稳定哈希生成的 GUID，重启后保持不变；JSON 响应不暴露宿主机文件路径。
 扫描不跟随符号链接，避免目录循环；只接受由索引映射出的路径，不接收用户传入的文件路径。
+管理端仪表盘与目录浏览仅管理员可调用，返回 403 给普通用户；目录浏览不跟随符号链接、不暴露文件列表以外的宿主信息。
 管理端状态持久化于 `data/state.json`（原子替换），重启后保留扫描历史、播放记录与账号列表；媒体库目录持久化于 `data/libraries.json`，同样使用原子写入。
 账号的 `LibraryIds` 决定其可见/可操作媒体库：视图、条目、封面、视频流、扫描与播放上报均按当前令牌对应账号校验，跨账号路径或越权库 ID 返回 403；媒体库目录增删改仅管理员可用，普通用户访问返回 403。管理员新增用户时只能分配自己可见的媒体库；扫描任务历史与播放记录仅返回当前账号的数据。
 

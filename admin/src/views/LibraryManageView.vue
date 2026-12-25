@@ -3,6 +3,7 @@ import { onMounted, reactive, ref } from 'vue';
 import { NButton, NInput, NModal, NSelect, useMessage } from 'naive-ui';
 import { ApiError, request, type ItemsResult } from '../api';
 import BrandMark from '../components/BrandMark.vue';
+import DirectoryPicker from '../components/DirectoryPicker.vue';
 
 interface ManagedLibrary {
   Id: string;
@@ -27,6 +28,7 @@ const indexedItems = ref(0);
 const showModal = ref(false);
 const editingId = ref<string | null>(null);
 const form = reactive({ name: '', kind: 'movie' as 'movie' | 'tv', path: '' });
+const showPicker = ref(false);
 const kindOptions = [
   { label: '电影', value: 'movie' },
   { label: '剧集', value: 'tv' },
@@ -54,6 +56,7 @@ function openCreate(): void {
   form.kind = 'movie';
   form.path = '';
   showModal.value = true;
+  showPicker.value = false;
 }
 
 function openEdit(lib: ManagedLibrary): void {
@@ -62,6 +65,7 @@ function openEdit(lib: ManagedLibrary): void {
   form.kind = lib.Kind;
   form.path = lib.Path;
   showModal.value = true;
+  showPicker.value = false;
 }
 
 async function save(): Promise<void> {
@@ -118,7 +122,7 @@ onMounted(load);
         <p>全新安装默认为 0 个媒体库。填写服务器上的本地目录后保存，配置写入 data/libraries.json 并立即扫描；编辑或删除会同步更新索引与账号可见库。</p>
         <p class="muted-text">当前已配置 {{ libraries.length }} 个媒体库，共索引 {{ indexedItems }} 个媒体条目。</p>
       </div>
-      <n-button type="primary" :loading="loading" @click="openCreate">新增媒体库</n-button>
+      <div class="lib-toolbar-actions"><n-button secondary :loading="loading" @click="load">扫描媒体库文件</n-button><n-button type="primary" @click="openCreate">新增媒体库</n-button></div>
     </div>
     <section class="admin-section" aria-labelledby="managed-lib-title">
       <div class="section-head"><div><h2 id="managed-lib-title">已配置目录</h2><span class="section-sub">目录路径由服务器扫描使用；可填绝对路径或相对 BZMedia 工作目录的路径</span></div></div>
@@ -132,19 +136,20 @@ onMounted(load);
         </div>
         <div v-if="!libraries.length" class="lib-empty">
           <div class="state-ornament"><BrandMark :size="40" /></div>
-          <strong>暂无媒体库</strong>
-          <p>点击「新增媒体库」填写本地目录并保存，即可在观影端浏览真实内容。</p>
+          <strong>还没有媒体库</strong>
+          <p>点击「新增媒体库」，选择内容类型、填写显示名称并浏览本地目录；保存后立即开始扫描。</p>
         </div>
       </div>
     </section>
     <n-modal v-model:show="showModal" preset="card" :title="editingId ? '编辑媒体库' : '新增媒体库'" style="width: min(540px, 92vw)">
       <form class="lib-form" @submit.prevent="save">
-        <label><span>库名称</span><n-input v-model:value="form.name" placeholder="例如：电影 / 剧集" /></label>
-        <label><span>类型</span><n-select v-model:value="form.kind" :options="kindOptions" /></label>
-        <label><span>本地目录</span><n-input v-model:value="form.path" placeholder="例如：D:\Media\Movies 或 ./media/movies" /></label>
-        <p class="muted-text">目录必须已存在于运行 BZMedia 的主机上；保存后立即扫描并持久化。</p>
+        <label><span>显示名称</span><n-input v-model:value="form.name" placeholder="例如：电影 / 剧集" /></label>
+        <label><span>内容类型</span><n-select v-model:value="form.kind" :options="kindOptions" /></label>
+        <label><span>文件夹路径</span><div class="lib-path-row"><n-input v-model:value="form.path" placeholder="例如：D:\Media\Movies 或 ./media/movies" /><n-button secondary title="浏览服务器目录" @click="showPicker = true">浏览…</n-button></div></label>
+        <p class="muted-text">目录必须已存在于运行 BZMedia 的主机上；选择或输入路径后保存，立即扫描并持久化。</p>
         <div class="lib-form-actions"><n-button quaternary @click="showModal = false">取消</n-button><n-button type="primary" :loading="saving" attr-type="submit">保存并扫描</n-button></div>
       </form>
+      <DirectoryPicker v-if="showPicker" @select="(p) => (form.path = p)" @close="showPicker = false" />
     </n-modal>
   </div>
 </template>

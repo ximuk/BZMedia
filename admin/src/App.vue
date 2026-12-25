@@ -5,7 +5,6 @@ import {
   NConfigProvider,
   NDialogProvider,
   NMessageProvider,
-  NAvatar,
   NInput,
   darkTheme,
   type GlobalThemeOverrides,
@@ -173,23 +172,18 @@ onMounted(async () => {
             </form>
           </div>
           <div v-else class="app-main">
-            <header class="shell-topbar" style="display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 32px; min-height: 64px; border-bottom: 1px solid var(--line); background: var(--surface-glass);">
-              <a href="#/admin/overview" style="display: inline-flex; align-items: center; gap: 10px; text-decoration: none; color: var(--accent); font-weight: 600;">
-                <BrandMark :size="24" /><span style="color: var(--text-primary);">BZMedia</span><span class="muted-text">/ 管理</span>
-              </a>
-              <nav class="admin-nav" aria-label="管理导航">
-                <a v-for="item in navLinks" :key="item.key" :href="item.href" :class="{ active: page === item.key }">{{ item.label }}</a>
-              </nav>
-              <div style="display: flex; align-items: center; gap: 10px;">
-                <n-avatar round size="small" style="background: var(--accent); color: var(--accent-ink);">{{ (getSavedUser() || 'A').slice(0, 1).toUpperCase() }}</n-avatar>
-                <n-button size="small" quaternary @click="logout">退出</n-button>
+            <div class="admin-workspace">
+              <aside class="admin-sidebar" aria-label="管理导航">
+                <div class="admin-sidebar-brand"><BrandMark :size="26" /><div><strong>BZMedia</strong><span>控制台 · 本地媒体服务</span></div></div>
+                <nav class="admin-sidebar-nav">
+                  <a v-for="item in navLinks" :key="item.key" :href="item.href" :class="{ active: page === item.key }">{{ item.label }}</a>
+                </nav>
+                <div class="admin-sidebar-foot"><span class="muted-text">{{ getSavedUser() }}</span><n-button size="tiny" quaternary @click="logout">退出</n-button></div>
+              </aside>
+              <div class="page admin-content">
+                <div class="admin-content-head"><div class="admin-kicker">{{ currentNav.section }}</div><h1>{{ currentNav.label }}</h1></div>
+                <component :is="currentView" :allowed-libraries="allowedLibraries" :is-admin="isAdmin" @rescan="go('scans')" @manage-libraries="go('libraries')" />
               </div>
-            </header>
-            <div class="page">
-              <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 24px;">
-                <div><div class="admin-kicker">{{ currentNav.section }}</div><h1 style="margin: 0; font-size: var(--text-xl);">{{ currentNav.label }}</h1></div>
-              </div>
-              <component :is="currentView" :allowed-libraries="allowedLibraries" :is-admin="isAdmin" @rescan="go('scans')" @manage-libraries="go('libraries')" />
             </div>
           </div>
         </div>

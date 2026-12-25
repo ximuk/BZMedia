@@ -103,6 +103,20 @@ export interface SystemInfo {
   SystemInfo?: { ItemCount?: number; MaxScanHistory?: number; MaxPlaybackHistory?: number };
 }
 
+export interface DashboardResult {
+  server: { name: string; version: string; online: boolean; uptime_ms: number; address: string };
+  stats: { libraries: number; movies: number; episodes: number; items: number; users: number; max_scan_history: number; max_playback_history: number };
+  health: { ok: boolean; item_count: number };
+  now_playing: PlaybackRecord[];
+  activity: { kind: 'scan' | 'playback'; at: number; ok?: boolean; text: string }[];
+}
+
+export interface DirectoryBrowseResult {
+  path: string;
+  parent: string | null;
+  directories: { name: string; path: string }[];
+}
+
 export interface LibraryView {
   Id: string;
   Name: string;

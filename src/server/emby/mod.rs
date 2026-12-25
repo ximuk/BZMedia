@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod dto;
 pub mod images;
 pub mod items;
@@ -23,6 +24,8 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/System/Scan", post(system::scan))
         .route("/System/Scans", get(system::scan_history))
         .route("/System/PlaybackHistory", get(system::playback_history))
+        .route("/System/Dashboard", get(admin::dashboard))
+        .route("/System/DirectoryBrowse", get(admin::directory_browse))
         .route("/Users/Public", get(users::public))
         .route("/Users", get(users::all).post(users::create))
         .route(

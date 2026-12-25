@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
 import { NButton, useMessage } from 'naive-ui';
-import { ApiError, request, type ItemsResult, type LibraryView, type ScanTask, type SystemInfo } from '../api';
+import { ApiError, request, type DashboardResult, type ItemsResult, type LibraryView, type ScanTask } from '../api';
 import BrandMark from '../components/BrandMark.vue';
 
 const props = defineProps<{ allowedLibraries: string[]; isAdmin: boolean }>();
 const emit = defineEmits<{ rescan: []; manageLibraries: [] }>();
 const message = useMessage();
-const info = ref<SystemInfo | null>(null);
+const dashboard = ref<DashboardResult | null>(null);
 const libraries = ref<LibraryView[]>([]);
 const lastScan = ref<ScanTask | null>(null);
 const error = ref('');
@@ -18,12 +18,12 @@ async function load(): Promise<void> {
   error.value = '';
   unauthorized.value = false;
   try {
-    const [sys, views, scans] = await Promise.all([
-      request<SystemInfo>('/System/Info'),
+    const [dash, views, scans] = await Promise.all([
+      request<DashboardResult>('/System/Dashboard'),
       request<ItemsResult<LibraryView>>('/Library/MediaFolders'),
       request<ItemsResult<ScanTask>>('/System/Scans'),
     ]);
-    info.value = sys;
+    dashboard.value = dash;
     libraries.value = views.Items ?? [];
     lastScan.value = (scans.Items ?? [])[0] ?? null;
   } catch (err) {
@@ -46,6 +46,22 @@ async function rescan(): Promise<void> {
   }
 }
 
+function formatUptime(ms: number): string {
+  const sec = Math.floor(ms / 1000);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  return `${h} 小时 ${m} 分 ${s} 秒`;
+}
+
+function formatTime(ms: number): string {
+  return ms ? new Date(ms).toLocaleString('zh-CN') : '—';
+}
+
+function actionLabel(action: string): string {
+  return action === 'started' ? '开始播放' : action === 'progress' ? '播放进度' : '停止播放';
+}
+
 onMounted(load);
 </script>
 
@@ -61,23 +77,41 @@ onMounted(load);
     <div class="state-actions"><n-button type="primary" @click="load">重新加载</n-button></div>
   </div>
   <div v-else>
-    <div class="admin-hero surface">
-      <div>
-        <div class="admin-kicker">服务状态 · 当前账号可见范围{{ props.isAdmin ? ' · 管理员' : '' }}</div>
-        <h2>本地媒体索引</h2>
-        <p v-if="props.isAdmin">新增、编辑或删除媒体库目录请前往「媒体库管理」；重新扫描只重建可见库索引，不影响媒体文件。</p>
-        <p v-else>仅显示当前账号分配的媒体库；重新扫描只重建可见库的索引，不影响媒体文件。</p>
-        <p v-if="lastScan" class="muted-text">最近扫描：{{ lastScan.ok ? '成功' : '失败' }} · {{ lastScan.items }} 个条目 · {{ new Date(lastScan.finished_at ?? lastScan.started_at).toLocaleString('zh-CN') }}</p>
+    <div class="dash-head surface">
+      <div class="dash-title">
+        <BrandMark :size="34" />
+        <div><h1>BZMedia 控制台</h1><p>本地媒体索引 · 服务管理</p></div>
       </div>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap;"><n-button v-if="props.isAdmin" secondary @click="emit('manageLibraries')">媒体库管理</n-button><n-button type="primary" :loading="busy" @click="rescan">重新扫描</n-button></div>
+      <div class="dash-meta">
+        <span class="tag-ok"><i class="dot-ok" />在线</span>
+        <span>版本 {{ dashboard?.server.version ?? '0.1.0' }}</span>
+        <span>运行时长 {{ formatUptime(dashboard?.server.uptime_ms ?? 0) }}</span>
+      </div>
     </div>
-    <div class="stat-grid">
-      <div class="surface stat-card"><span class="stat-label">可见媒体库</span><strong class="stat-value">{{ libraries.length }}</strong><span class="stat-foot">{{ libraries.map((l) => l.Name).join(' · ') || '当前账号未分配媒体库' }}</span></div>
-      <div class="surface stat-card"><span class="stat-label">已索引媒体</span><strong class="stat-value">{{ info?.SystemInfo?.ItemCount ?? 0 }}</strong><span class="stat-foot">仅统计可见媒体库</span></div>
-      <div class="surface stat-card"><span class="stat-label">服务版本</span><strong class="stat-value">{{ info?.Version ?? '0.1.0' }}</strong><span class="stat-foot">{{ info?.ProductName ?? 'BZMedia' }} · BZMedia API 核心子集</span></div>
+    <div class="stat-grid dash-stats">
+      <div class="surface stat-card"><span class="stat-label">可见媒体库</span><strong class="stat-value">{{ dashboard?.stats.libraries ?? 0 }}</strong><span class="stat-foot">{{ libraries.map((l) => l.Name).join(' · ') || '未分配媒体库' }}</span></div>
+      <div class="surface stat-card"><span class="stat-label">电影条目</span><strong class="stat-value">{{ dashboard?.stats.movies ?? 0 }}</strong><span class="stat-foot">仅统计已索引可见库</span></div>
+      <div class="surface stat-card"><span class="stat-label">剧集条目</span><strong class="stat-value">{{ dashboard?.stats.episodes ?? 0 }}</strong><span class="stat-foot">仅统计已索引可见库</span></div>
+      <div class="surface stat-card"><span class="stat-label">本地账号</span><strong class="stat-value">{{ dashboard?.stats.users ?? 0 }}</strong><span class="stat-foot">所有账号按库隔离</span></div>
+      <div class="surface stat-card"><span class="stat-label">扫描历史上限</span><strong class="stat-value">{{ dashboard?.stats.max_scan_history ?? 200 }}</strong><span class="stat-foot">每账号可配置 1..=10000</span></div>
+      <div class="surface stat-card"><span class="stat-label">播放记录上限</span><strong class="stat-value">{{ dashboard?.stats.max_playback_history ?? 1000 }}</strong><span class="stat-foot">每账号可配置 1..=10000</span></div>
     </div>
-    <section class="admin-section" aria-labelledby="admin-lib-title">
-      <div class="section-head"><div><h2 id="admin-lib-title">当前账号媒体库</h2><span class="section-sub">{{ props.isAdmin ? '管理员可在「媒体库管理」增删改目录；' : '路径仅用于服务器扫描；' }}共分配 {{ props.allowedLibraries.length }} 个库</span></div></div>
+    <section class="admin-section" aria-labelledby="dash-play-title">
+      <div class="section-head"><div><h2 id="dash-play-title">最近播放</h2><span class="section-sub">来自当前账号的播放上报记录</span></div><n-button secondary @click="emit('manageLibraries')">媒体库管理</n-button></div>
+      <div class="surface dash-list">
+        <div v-for="item in dashboard?.now_playing ?? []" :key="item.id" class="dash-row"><span class="dash-row-main">{{ item.item_name }}</span><span class="muted-text">{{ actionLabel(item.action) }} · {{ formatTime(item.at) }}</span></div>
+        <div v-if="!(dashboard?.now_playing ?? []).length" class="dash-row muted-text">当前账号暂无播放记录</div>
+      </div>
+    </section>
+    <section class="admin-section" aria-labelledby="dash-act-title">
+      <div class="section-head"><div><h2 id="dash-act-title">活跃状况</h2><span class="section-sub">扫描与播放动态（按当前账号隔离）</span></div><n-button type="primary" :loading="busy" @click="rescan">重新扫描</n-button></div>
+      <div class="surface dash-list">
+        <div v-for="(item, idx) in dashboard?.activity ?? []" :key="idx" class="dash-row"><span class="dash-row-main">{{ item.text }}</span><span class="muted-text">{{ formatTime(item.at) }}</span></div>
+        <div v-if="!(dashboard?.activity ?? []).length" class="dash-row muted-text">暂无扫描或播放动态，点击「重新扫描」开始索引可见媒体库</div>
+      </div>
+    </section>
+    <section class="admin-section" aria-labelledby="dash-lib-title">
+      <div class="section-head"><div><h2 id="dash-lib-title">当前账号媒体库</h2><span class="section-sub">{{ props.isAdmin ? '管理员可在「媒体库管理」增删改目录' : '仅显示管理员分配的媒体库' }}</span></div></div>
       <div class="surface lib-table">
         <div class="lib-row lib-row-head"><span>库名称</span><span>类型</span><span>条目数</span><span>状态</span></div>
         <div v-for="lib in libraries" :key="lib.Id" class="lib-row">
@@ -86,15 +120,7 @@ onMounted(load);
           <span class="num">{{ lib.ChildCount ?? 0 }}</span>
           <span class="tag-ok">已索引</span>
         </div>
-        <div v-if="!libraries.length" class="lib-row"><span class="muted-text" colspan="4">当前账号暂无可见媒体库（可在「媒体库管理」添加目录并分配）</span></div>
-      </div>
-    </section>
-    <section class="admin-section" aria-labelledby="admin-act-title">
-      <div class="section-head"><div><h2 id="admin-act-title">维护操作</h2><span class="section-sub">仅提供当前后端已支持的能力</span></div></div>
-      <div class="surface act-list">
-        <div class="act-row"><div><strong>重建媒体索引</strong><span>调用 POST /emby/System/Scan，只重建当前账号可见库</span></div><n-button secondary @click="rescan">立即扫描</n-button></div>
-        <div class="act-row"><div><strong>扫描任务历史</strong><span>查看当前账号的扫描时间与结果</span></div><n-button quaternary @click="emit('rescan')">查看历史</n-button></div>
-        <div class="act-row"><div><strong>服务健康检查</strong><span>GET /health 返回服务在线状态</span></div><a class="btn btn-ghost" href="/health" target="_blank" rel="noopener">检查</a></div>
+        <div v-if="!libraries.length" class="lib-row"><span class="muted-text">当前账号暂无可见媒体库</span></div>
       </div>
     </section>
   </div>
