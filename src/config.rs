@@ -99,11 +99,14 @@ impl AuthConfig {
 
 pub use crate::state::LibraryConfig;
 
+/// 媒体库内容类型：电影、剧集、混合与家庭视频。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LibraryKind {
     Movie,
     Tv,
+    Mixed,
+    HomeVideo,
 }
 
 impl LibraryKind {
@@ -112,7 +115,14 @@ impl LibraryKind {
         match self {
             LibraryKind::Movie => "movies",
             LibraryKind::Tv => "tvshows",
+            LibraryKind::Mixed => "mixed",
+            LibraryKind::HomeVideo => "homevideos",
         }
+    }
+
+    /// 是否按 SxxExx 规则将条目解析为剧集。
+    pub fn parse_episodes(self) -> bool {
+        matches!(self, LibraryKind::Tv | LibraryKind::Mixed)
     }
 }
 
@@ -183,8 +193,8 @@ impl Config {
                 "[server] max_playback_history 必须为 1..={MAX_HISTORY_LIMIT} 的整数"
             ));
         }
-        for lib in &config.libraries {
-            validate_library(lib)?;
+        for lib in &mut config.libraries {
+            normalize_library(lib)?;
         }
 
         config.scan.extensions = config
@@ -217,16 +227,29 @@ pub fn config_path_from_args() -> PathBuf {
     }
     PathBuf::from("config.toml")
 }
+/// 兼容旧配置中的单路径字段：仅填写 path 时视为单根路径。
+pub fn normalize_library(lib: &mut LibraryConfig) -> Result<(), String> {
+    if lib.paths.is_empty() && !lib.path.as_os_str().is_empty() {
+        lib.paths.push(lib.path.clone());
+    }
+    if !lib.paths.is_empty() {
+        lib.path = lib.paths[0].clone();
+    }
+    validate_library(lib)
+}
+
 /// 校验静态或运行期媒体库配置。
 pub fn validate_library(lib: &LibraryConfig) -> Result<(), String> {
     if lib.name.trim().is_empty() {
         return Err("媒体库名称不能为空".to_owned());
     }
-    if !lib.path.is_dir() {
-        return Err(format!(
-            "媒体库目录不存在或不是目录: {}",
-            lib.path.display()
-        ));
+    if lib.paths.is_empty() {
+        return Err("媒体库至少需要一个本地目录".to_owned());
+    }
+    for path in &lib.paths {
+        if !path.is_dir() {
+            return Err(format!("媒体库目录不存在或不是目录: {}", path.display()));
+        }
     }
     Ok(())
 }

@@ -58,6 +58,29 @@ function formatTime(ms: number): string {
   return ms ? new Date(ms).toLocaleString('zh-CN') : '—';
 }
 
+function resourcePercent(used: number | null | undefined, total: number | null | undefined): string {
+  if (used == null || total == null || total <= 0) return '—';
+  return Math.round((used / total) * 100) + '%';
+}
+
+function formatBytes(bytes: number | null | undefined): string {
+  if (bytes == null) return '—';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let value = bytes;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
+  return value.toFixed(i === 0 ? 0 : 1) + ' ' + units[i];
+}
+
+function resourceValue(used: number | null | undefined, total: number | null | undefined): string {
+  if (used == null || total == null || total <= 0) return '—';
+  return formatBytes(used) + ' / ' + formatBytes(total) + '（' + Math.round((used / total) * 100) + '%）';
+}
+
+function kindLabel(lib: LibraryView): string {
+  return lib.CollectionType === 'tvshows' ? '剧集' : lib.CollectionType === 'mixed' ? '混合' : lib.CollectionType === 'homevideos' ? '家庭视频' : '电影';
+}
+
 function actionLabel(action: string): string {
   return action === 'started' ? '开始播放' : action === 'progress' ? '播放进度' : '停止播放';
 }
@@ -96,6 +119,11 @@ onMounted(load);
       <div class="surface stat-card"><span class="stat-label">扫描历史上限</span><strong class="stat-value">{{ dashboard?.stats.max_scan_history ?? 200 }}</strong><span class="stat-foot">每账号可配置 1..=10000</span></div>
       <div class="surface stat-card"><span class="stat-label">播放记录上限</span><strong class="stat-value">{{ dashboard?.stats.max_playback_history ?? 1000 }}</strong><span class="stat-foot">每账号可配置 1..=10000</span></div>
     </div>
+    <div class="stat-grid dash-stats">
+      <div class="surface stat-card"><span class="stat-label">CPU 占用</span><strong class="stat-value">{{ dashboard?.resources.cpu_percent == null ? '—' : dashboard.resources.cpu_percent.toFixed(1) + '%' }}</strong><span class="stat-foot">主机处理器实时负载</span></div>
+      <div class="surface stat-card"><span class="stat-label">内存占用</span><strong class="stat-value">{{ dashboard?.resources.memory_used_bytes == null ? '—' : resourcePercent(dashboard.resources.memory_used_bytes, dashboard.resources.memory_total_bytes) }}</strong><span class="stat-foot">{{ resourceValue(dashboard?.resources.memory_used_bytes, dashboard?.resources.memory_total_bytes) }}</span></div>
+      <div class="surface stat-card"><span class="stat-label">磁盘占用</span><strong class="stat-value">{{ dashboard?.resources.disk_used_bytes == null ? '—' : resourcePercent(dashboard.resources.disk_used_bytes, dashboard.resources.disk_total_bytes) }}</strong><span class="stat-foot">{{ resourceValue(dashboard?.resources.disk_used_bytes, dashboard?.resources.disk_total_bytes) }}</span></div>
+    </div>
     <section class="admin-section" aria-labelledby="dash-play-title">
       <div class="section-head"><div><h2 id="dash-play-title">最近播放</h2><span class="section-sub">来自当前账号的播放上报记录</span></div><n-button secondary @click="emit('manageLibraries')">媒体库管理</n-button></div>
       <div class="surface dash-list">
@@ -116,7 +144,7 @@ onMounted(load);
         <div class="lib-row lib-row-head"><span>库名称</span><span>类型</span><span>条目数</span><span>状态</span></div>
         <div v-for="lib in libraries" :key="lib.Id" class="lib-row">
           <span class="lib-name">{{ lib.Name }}</span>
-          <span>{{ lib.CollectionType === 'tvshows' ? '剧集' : '电影' }}</span>
+          <span>{{ kindLabel(lib) }}</span>
           <span class="num">{{ lib.ChildCount ?? 0 }}</span>
           <span class="tag-ok">已索引</span>
         </div>

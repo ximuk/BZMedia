@@ -39,7 +39,12 @@ pub fn now_ms() -> u64 {
 pub struct LibraryConfig {
     pub name: String,
     pub kind: crate::config::LibraryKind,
+    /// 单根路径兼容字段，始终等于 paths[0]。
+    #[serde(default)]
     pub path: PathBuf,
+    /// 单库可绑定多个本地根目录。
+    #[serde(default)]
+    pub paths: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -169,7 +174,7 @@ impl RuntimeState {
         };
         let mut users = persisted.users;
         let libraries_file = dir.join("libraries.json");
-        let libraries = if libraries_file.is_file() {
+        let mut libraries = if libraries_file.is_file() {
             let text = fs::read_to_string(&libraries_file)
                 .map_err(|e| format!("无法读取媒体库配置 {}: {e}", libraries_file.display()))?;
             let parsed: PersistedLibraries = serde_json::from_str(&text)
@@ -178,6 +183,9 @@ impl RuntimeState {
         } else {
             initial_libraries.to_vec()
         };
+        for lib in &mut libraries {
+            crate::config::normalize_library(lib)?;
+        }
         let all_library_ids: Vec<String> = libraries.iter().map(crate::media::library_id).collect();
         if users.is_empty() {
             users.push(LocalUser {
@@ -499,8 +507,8 @@ impl RuntimeState {
             .clone())
     }
 
-    pub fn add_library(&self, lib: LibraryConfig) -> Result<LibraryConfig, String> {
-        crate::config::validate_library(&lib)?;
+    pub fn add_library(&self, mut lib: LibraryConfig) -> Result<LibraryConfig, String> {
+        crate::config::normalize_library(&mut lib)?;
         let mut updated = self.libraries()?;
         let new_id = crate::media::library_id(&lib);
         if updated
@@ -520,14 +528,15 @@ impl RuntimeState {
         id: &str,
         name: &str,
         kind: crate::config::LibraryKind,
-        path: &Path,
+        paths: &[PathBuf],
     ) -> Result<LibraryConfig, String> {
-        let updated_lib = LibraryConfig {
+        let mut updated_lib = LibraryConfig {
             name: name.trim().to_owned(),
             kind,
-            path: path.to_path_buf(),
+            path: PathBuf::new(),
+            paths: paths.to_vec(),
         };
-        crate::config::validate_library(&updated_lib)?;
+        crate::config::normalize_library(&mut updated_lib)?;
         let mut updated = self.libraries()?;
         let pos = updated
             .iter()

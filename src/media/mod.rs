@@ -1,10 +1,7 @@
 pub mod model;
 pub mod naming;
 
-use crate::{
-    config::{Config, LibraryKind},
-    state::LibraryConfig,
-};
+use crate::{config::Config, state::LibraryConfig};
 use model::{IndexedItem, ItemKind, LibraryInfo, MediaItem};
 use std::{
     cmp::Ordering,
@@ -32,7 +29,11 @@ impl MediaIndex {
         for (lib_idx, lib) in libraries.iter().enumerate() {
             let lib_id = library_id(lib);
             let mut items = Vec::new();
-            walk(&lib.path, lib, &config.scan.extensions, &mut items);
+            for root in &lib.paths {
+                let mut root_items = Vec::new();
+                walk(root, lib, &config.scan.extensions, &mut root_items);
+                items.append(&mut root_items);
+            }
             items.sort_by(|a, b| compare_items(&a.item, &b.item));
 
             for (item_idx, indexed) in items.iter().enumerate() {
@@ -121,7 +122,13 @@ impl MediaIndex {
 }
 
 pub fn library_id(lib: &crate::state::LibraryConfig) -> String {
-    crate::id::stable_guid(&format!("bzmedia-lib:{}:{}", lib.name, lib.path.display()))
+    let paths = lib
+        .paths
+        .iter()
+        .map(|p| p.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("|");
+    crate::id::stable_guid(&format!("bzmedia-lib:{}:{}", lib.name, paths))
 }
 
 fn compare_items(a: &MediaItem, b: &MediaItem) -> Ordering {
@@ -167,31 +174,41 @@ fn walk(dir: &Path, lib: &LibraryConfig, extensions: &[String], out: &mut Vec<In
             {
                 continue;
             }
-            if let Some(indexed) = build_item(&path, lib, extensions) {
+            if let Some(indexed) = build_item(&path, dir, lib, extensions) {
                 out.push(indexed);
             }
         }
     }
 }
 
-fn build_item(path: &Path, lib: &LibraryConfig, extensions: &[String]) -> Option<IndexedItem> {
+fn build_item(
+    path: &Path,
+    root: &Path,
+    lib: &LibraryConfig,
+    extensions: &[String],
+) -> Option<IndexedItem> {
     let file_name = path.file_name()?.to_str()?.to_owned();
     let stem = path.file_stem()?.to_str()?;
     let parent_hint = path.parent()?.file_name().and_then(|n| n.to_str());
     let parsed = naming::parse(stem, parent_hint, lib.kind);
 
     let relative = path
-        .strip_prefix(&lib.path)
+        .strip_prefix(root)
         .ok()?
         .to_string_lossy()
         .replace('\\', "/");
     let lib_id = library_id(lib);
-    let id = crate::id::stable_guid(&format!("bzmedia-item:{lib_id}:{relative}"));
+    let id_seed = if lib.paths.len() > 1 {
+        format!("{lib_id}:{}:{relative}", root.to_string_lossy())
+    } else {
+        format!("{lib_id}:{relative}")
+    };
+    let id = crate::id::stable_guid(&format!("bzmedia-item:{id_seed}"));
     let size = fs::metadata(path).ok()?.len();
     let container = path.extension()?.to_str()?.to_ascii_lowercase();
     let poster_path = find_poster(path, extensions);
     let has_episode =
-        lib.kind == LibraryKind::Tv && parsed.season.is_some() && parsed.episode.is_some();
+        lib.kind.parse_episodes() && parsed.season.is_some() && parsed.episode.is_some();
 
     let series_name = has_episode.then(|| parsed.title.clone());
     let title = if has_episode {

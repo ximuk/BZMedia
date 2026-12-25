@@ -1,5 +1,8 @@
-<script setup>
+<script setup lang="ts">
 import { computed, ref } from 'vue';
+function kindLabel(value: string | undefined): string {
+  return value === 'tvshows' ? 'TV' : value === 'mixed' ? 'MIXED' : value === 'homevideos' ? 'HOME' : 'MOVIES';
+}
 import OrnamentIcon from './OrnamentIcon.vue';
 const props = defineProps({
   libraries: { type: Array, default: () => [] },
@@ -63,7 +66,7 @@ function scrollRail(event, delta) {
         <section class="home-section" aria-labelledby="sec-libs">
           <div class="section-head"><div><h2 id="sec-libs">我的媒体库</h2><span class="section-sub">{{ libraries.length ? '共 ' + libraries.length + ' 个可见媒体库' : '横幅网格布局占位' }}</span></div><button class="section-link" type="button" @click="emit('open-library', '')">管理媒体库 <span aria-hidden="true">→</span></button></div>
           <div class="lib-grid">
-            <button v-for="(lib, i) in libraries" :key="lib.Id" class="lib-card" type="button" @click="emit('open-library', lib.Id)"><span class="lib-banner"><span class="lib-tiles" :data-v="i % 5"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>{{ lib.Name }}</strong><small>{{ lib.CollectionType === 'tv' ? 'TV' : 'MOVIES' }}</small></span></span><span class="lib-name">{{ lib.Name }}</span></button>
+            <button v-for="(lib, i) in libraries" :key="lib.Id" class="lib-card" type="button" @click="emit('open-library', lib.Id)"><span class="lib-banner"><span class="lib-tiles" :data-v="i % 5"><i></i><i></i><i></i></span><span class="lib-veil"></span><span class="lib-caption"><strong>{{ lib.Name }}</strong><small>{{ kindLabel(lib) }}</small></span></span><span class="lib-name">{{ lib.Name }}</span></button>
           </div>
         </section>
         <section class="home-section" aria-labelledby="sec-continue">

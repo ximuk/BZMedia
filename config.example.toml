@@ -26,8 +26,8 @@ api_key = ""
 # config.toml 中的 [[libraries]] 仅用于兼容旧配置或首次初始化迁移，可留空：
 # [[libraries]]
 # name = "电影"
-# kind = "movie"
-# path = "./media/movies"
+# kind = "movie"  # 可选 movie / tv / mixed / homevideo
+# path = "./media/movies"  # 兼容旧单路径；也可用 paths = ["./media/movies", "./media/more"] 绑定多个根目录
 
 # 可选：自定义可扫描的视频扩展名（不区分大小写）
 # [scan]

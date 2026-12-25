@@ -2,6 +2,7 @@ mod config;
 mod error;
 mod id;
 mod media;
+mod metrics;
 mod server;
 mod state;
 

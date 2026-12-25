@@ -107,6 +107,7 @@ export interface DashboardResult {
   server: { name: string; version: string; online: boolean; uptime_ms: number; address: string };
   stats: { libraries: number; movies: number; episodes: number; items: number; users: number; max_scan_history: number; max_playback_history: number };
   health: { ok: boolean; item_count: number };
+  resources: { cpu_percent: number | null; memory_used_bytes: number | null; memory_total_bytes: number | null; disk_used_bytes: number | null; disk_total_bytes: number | null };
   now_playing: PlaybackRecord[];
   activity: { kind: 'scan' | 'playback'; at: number; ok?: boolean; text: string }[];
 }
@@ -120,6 +121,7 @@ export interface DirectoryBrowseResult {
 export interface LibraryView {
   Id: string;
   Name: string;
+  Kind?: string;
   CollectionType?: string;
   ChildCount?: number;
 }

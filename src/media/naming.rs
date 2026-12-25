@@ -28,7 +28,7 @@ pub fn parse(file_stem: &str, parent_hint: Option<&str>, kind: LibraryKind) -> P
 
     for (i, token) in tokens.iter().enumerate() {
         let lower = token.to_ascii_lowercase();
-        if kind == LibraryKind::Tv && season.is_none() {
+        if kind.parse_episodes() && season.is_none() {
             if let Some((s, e)) = parse_season_episode(&lower) {
                 season = Some(s);
                 episode = Some(e);

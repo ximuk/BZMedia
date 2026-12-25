@@ -27,6 +27,8 @@ pub struct LibraryBody {
     pub kind: Option<String>,
     #[serde(alias = "path", default)]
     pub path: Option<String>,
+    #[serde(alias = "paths", default)]
+    pub paths: Option<Vec<String>>,
 }
 
 fn ensure_admin(auth: &Auth) -> Result<(), AppError> {
@@ -41,8 +43,10 @@ fn parse_kind(kind: Option<&str>) -> Result<LibraryKind, AppError> {
     match kind.unwrap_or("movie").trim().to_ascii_lowercase().as_str() {
         "movie" | "movies" => Ok(LibraryKind::Movie),
         "tv" | "tvshows" | "show" => Ok(LibraryKind::Tv),
+        "mixed" | "movies_and_tv" => Ok(LibraryKind::Mixed),
+        "homevideo" | "homevideos" | "home_video" => Ok(LibraryKind::HomeVideo),
         _ => Err(AppError::BadRequest(
-            "媒体库类型必须为 movie 或 tv".to_owned(),
+            "媒体库类型必须为 movie、tv、mixed 或 homevideo".to_owned(),
         )),
     }
 }
@@ -74,7 +78,7 @@ fn resolve_path(input: &str) -> Result<PathBuf, AppError> {
     Ok(result)
 }
 
-fn parse_body(body: LibraryBody) -> Result<(String, LibraryKind, PathBuf), AppError> {
+fn parse_body(body: LibraryBody) -> Result<(String, LibraryKind, Vec<PathBuf>), AppError> {
     let name = body
         .name
         .ok_or_else(|| AppError::BadRequest("媒体库名称不能为空".to_owned()))?;
@@ -83,11 +87,21 @@ fn parse_body(body: LibraryBody) -> Result<(String, LibraryKind, PathBuf), AppEr
         return Err(AppError::BadRequest("媒体库名称不能为空".to_owned()));
     }
     let kind = parse_kind(body.kind.as_deref())?;
-    let path = body
-        .path
-        .ok_or_else(|| AppError::BadRequest("媒体库目录不能为空".to_owned()))?;
-    let path = resolve_path(&path)?;
-    Ok((name, kind, path))
+    let mut raw_paths = body.paths.unwrap_or_default();
+    if let Some(path) = body.path {
+        raw_paths.insert(0, path);
+    }
+    let mut paths = Vec::new();
+    for raw in raw_paths {
+        let resolved = resolve_path(&raw)?;
+        if !paths.contains(&resolved) {
+            paths.push(resolved);
+        }
+    }
+    if paths.is_empty() {
+        return Err(AppError::BadRequest("媒体库目录不能为空".to_owned()));
+    }
+    Ok((name, kind, paths))
 }
 
 fn library_json(lib: &LibraryConfig) -> Value {
@@ -98,6 +112,7 @@ fn library_json(lib: &LibraryConfig) -> Value {
         "Kind": lib.kind,
         "CollectionType": lib.kind.collection_type(),
         "Path": lib.path,
+        "Paths": lib.paths,
     })
 }
 
@@ -137,10 +152,15 @@ pub async fn create(
     Json(body): Json<LibraryBody>,
 ) -> Result<Json<Value>, AppError> {
     ensure_admin(&auth)?;
-    let (name, kind, path) = parse_body(body)?;
+    let (name, kind, paths) = parse_body(body)?;
     state
         .runtime
-        .add_library(LibraryConfig { name, kind, path })
+        .add_library(LibraryConfig {
+            name,
+            kind,
+            path: paths[0].clone(),
+            paths,
+        })
         .map_err(AppError::BadRequest)?;
     let total = refresh_index(&state)?;
     response(&state, total)
@@ -154,15 +174,11 @@ pub async fn update(
     Json(body): Json<LibraryBody>,
 ) -> Result<Json<Value>, AppError> {
     ensure_admin(&auth)?;
-    if !auth.user.can_see_library(&id) {
-        return Err(AppError::Forbidden(
-            "不能编辑未授权给自己的媒体库".to_owned(),
-        ));
-    }
-    let (name, kind, path) = parse_body(body)?;
+
+    let (name, kind, paths) = parse_body(body)?;
     state
         .runtime
-        .update_library(&id, &name, kind, &path)
+        .update_library(&id, &name, kind, &paths)
         .map_err(AppError::BadRequest)?;
     let total = refresh_index(&state)?;
     response(&state, total)
@@ -175,11 +191,7 @@ pub async fn delete(
     Path(id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
     ensure_admin(&auth)?;
-    if !auth.user.can_see_library(&id) {
-        return Err(AppError::Forbidden(
-            "不能删除未授权给自己的媒体库".to_owned(),
-        ));
-    }
+
     state
         .runtime
         .delete_library(&id)

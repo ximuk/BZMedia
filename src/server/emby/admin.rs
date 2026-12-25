@@ -191,6 +191,7 @@ pub async fn dashboard(
             "max_playback_history": state.config.server.max_playback_history,
         },
         "health": { "ok": true, "item_count": items },
+        "resources": crate::metrics::json_value(),
         "now_playing": playbacks.iter().take(5).collect::<Vec<_>>(),
         "activity": activity(&scans, &playbacks),
     })))
