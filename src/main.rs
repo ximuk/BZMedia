@@ -4,6 +4,7 @@ mod id;
 mod media;
 mod metrics;
 mod server;
+mod service;
 mod state;
 
 use crate::{config::Config, media::MediaIndex};
@@ -16,7 +17,7 @@ async fn main() {
         Ok(config) => config,
         Err(err) => {
             eprintln!("[error] {err}");
-            eprintln!("提示：请先复制 config.example.toml 为 config.toml，并配置媒体库目录");
+            eprintln!("提示：请先复制 config.example.toml 为 config.toml");
             std::process::exit(1);
         }
     };
@@ -29,14 +30,13 @@ async fn main() {
             std::process::exit(1);
         }
     };
-    println!("服务已启动：http://{addr}（BZMedia API：http://{addr}/emby）");
 
-    let libraries = config.libraries.clone();
+    let initial_libraries = config.libraries.clone();
     config.libraries.clear();
     let runtime = match state::RuntimeState::load(
         &config.server.data_dir,
         &config.auth,
-        &libraries,
+        &initial_libraries,
         config.server.max_scan_history,
         config.server.max_playback_history,
     ) {
@@ -50,11 +50,13 @@ async fn main() {
         eprintln!("[error] {err}");
         std::process::exit(1);
     }
-    let index = MediaIndex::scan(&config, &runtime.libraries().unwrap_or_default());
+    let libraries = runtime.libraries().unwrap_or_default();
+    let index = MediaIndex::scan(&config, &libraries);
     let total: usize = index.all_items().count();
+    println!("服务已启动：http://{addr}（兼容 API：http://{addr}/emby）");
     println!(
         "BZMedia 已索引 {} 个媒体库，共 {total} 个媒体文件",
-        runtime.libraries().map(|l| l.len()).unwrap_or(0)
+        libraries.len()
     );
 
     let state = Arc::new(server::AppState {

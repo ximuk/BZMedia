@@ -26,8 +26,16 @@ pub fn admin_assets() -> Router<Arc<AppState>> {
     Router::new().fallback(get(admin_files))
 }
 
+fn admin_root(state: &Arc<AppState>) -> &Path {
+    if state.config.server.admin_dir.join("index.html").is_file() {
+        &state.config.server.admin_dir
+    } else {
+        &state.config.server.web_dir
+    }
+}
+
 pub async fn admin_index(State(state): State<Arc<AppState>>) -> Result<Response, AppError> {
-    serve_from(&state.config.server.admin_dir, "index.html", true).await
+    serve_from(admin_root(&state), "index.html", true).await
 }
 
 async fn admin_files(State(state): State<Arc<AppState>>, uri: Uri) -> Result<Response, AppError> {
@@ -35,7 +43,7 @@ async fn admin_files(State(state): State<Arc<AppState>>, uri: Uri) -> Result<Res
     if rel.is_empty() {
         return admin_index(State(state)).await;
     }
-    serve_from(&state.config.server.admin_dir, rel, false).await
+    serve_from(admin_root(&state), rel, false).await
 }
 
 /// 托管 Vue 构建产物；未构建时返回内置提示页。

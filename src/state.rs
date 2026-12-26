@@ -1,7 +1,7 @@
-//! 本地运行时状态：扫描任务历史、播放记录与账号列表。
+//! 本地运行时状态：扫描任务历史、播放记录、账号与轻量用户状态。
 //! 持久化到 `[server] data_dir` 下的 JSON 文件，无外部数据库；
 //! 文件写入使用临时文件 + 原子替换，避免进程中断造成半写入。
-//! 每个账号的媒体库、扫描历史与播放记录彼此隔离，互不越权访问。
+//! 每个账号的媒体库、扫描历史、播放记录、收藏与进度彼此隔离，互不越权访问。
 
 use crate::{config::AuthConfig, id::stable_guid};
 use serde::{Deserialize, Serialize};
@@ -12,6 +12,9 @@ use std::{
     sync::{Mutex, RwLock},
     time::{SystemTime, UNIX_EPOCH},
 };
+
+const MAX_EVENTS: usize = 500;
+const MAX_JOBS: usize = 100;
 
 /// 按账号保留每个账号最新的 `limit` 条记录，避免一个账号的写入挤掉其他账号历史。
 fn per_user_limit<T>(items: Vec<T>, limit: usize, user_of: impl Fn(&T) -> &str) -> Vec<T> {
@@ -99,6 +102,61 @@ impl LocalUser {
     }
 }
 
+/// 活动与审计事件，用于管理端「活动记录」与「任务与日志」。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActivityEvent {
+    pub id: String,
+    pub kind: String,
+    pub at: u64,
+    pub user_id: String,
+    pub user_name: String,
+    #[serde(default)]
+    pub item_id: Option<String>,
+    #[serde(default)]
+    pub item_name: Option<String>,
+    pub ok: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Favorite {
+    pub user_id: String,
+    pub item_id: String,
+    pub created_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlaybackProgress {
+    pub user_id: String,
+    pub item_id: String,
+    pub position_ticks: u64,
+    pub is_paused: bool,
+    pub updated_at: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RuntimeSettings {
+    #[serde(default)]
+    pub server_name: Option<String>,
+    #[serde(default)]
+    pub scan_extensions: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct JobRecord {
+    pub id: String,
+    pub job_type: String,
+    pub status: String,
+    pub started_at: u64,
+    #[serde(default)]
+    pub finished_at: Option<u64>,
+    #[serde(default)]
+    pub library_ids: Vec<String>,
+    pub processed: usize,
+    pub total: usize,
+    pub message: String,
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Persisted {
     #[serde(default)]
@@ -107,6 +165,16 @@ struct Persisted {
     playbacks: Vec<PlaybackRecord>,
     #[serde(default)]
     users: Vec<LocalUser>,
+    #[serde(default)]
+    events: Vec<ActivityEvent>,
+    #[serde(default)]
+    favorites: Vec<Favorite>,
+    #[serde(default)]
+    progress: Vec<PlaybackProgress>,
+    #[serde(default)]
+    settings: RuntimeSettings,
+    #[serde(default)]
+    jobs: Vec<JobRecord>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -124,6 +192,11 @@ pub struct RuntimeState {
     playbacks: RwLock<Vec<PlaybackRecord>>,
     users: RwLock<Vec<LocalUser>>,
     libraries: RwLock<Vec<LibraryConfig>>,
+    events: RwLock<Vec<ActivityEvent>>,
+    favorites: RwLock<Vec<Favorite>>,
+    progress: RwLock<Vec<PlaybackProgress>>,
+    settings: RwLock<RuntimeSettings>,
+    jobs: RwLock<Vec<JobRecord>>,
     write_lock: Mutex<()>,
 }
 
@@ -200,6 +273,10 @@ impl RuntimeState {
         }
         let scans = per_user_limit(persisted.scans, max_scans, |t| &t.user_id);
         let playbacks = per_user_limit(persisted.playbacks, max_playbacks, |r| &r.user_id);
+        let mut events = persisted.events;
+        events.truncate(MAX_EVENTS);
+        let mut jobs = persisted.jobs;
+        jobs.truncate(MAX_JOBS);
         let state = Self {
             dir: dir.to_path_buf(),
             max_scans,
@@ -208,6 +285,11 @@ impl RuntimeState {
             playbacks: RwLock::new(playbacks),
             users: RwLock::new(users),
             libraries: RwLock::new(libraries),
+            events: RwLock::new(events),
+            favorites: RwLock::new(persisted.favorites),
+            progress: RwLock::new(persisted.progress),
+            settings: RwLock::new(persisted.settings),
+            jobs: RwLock::new(jobs),
             write_lock: Mutex::new(()),
         };
         state.persist()?;
@@ -235,6 +317,31 @@ impl RuntimeState {
                 .users
                 .read()
                 .map_err(|_| "用户列表锁已损坏".to_owned())?
+                .clone(),
+            events: self
+                .events
+                .read()
+                .map_err(|_| "活动记录锁已损坏".to_owned())?
+                .clone(),
+            favorites: self
+                .favorites
+                .read()
+                .map_err(|_| "收藏锁已损坏".to_owned())?
+                .clone(),
+            progress: self
+                .progress
+                .read()
+                .map_err(|_| "播放进度锁已损坏".to_owned())?
+                .clone(),
+            settings: self
+                .settings
+                .read()
+                .map_err(|_| "设置锁已损坏".to_owned())?
+                .clone(),
+            jobs: self
+                .jobs
+                .read()
+                .map_err(|_| "作业记录锁已损坏".to_owned())?
                 .clone(),
         };
         let json =
@@ -282,6 +389,17 @@ impl RuntimeState {
                 }
             });
         }
+        let _ = self.push_event(ActivityEvent {
+            id: stable_guid(&format!("event:scan:{}", task.id)),
+            kind: "scan".to_owned(),
+            at: task.finished_at,
+            user_id: task.user_id.clone(),
+            user_name: String::new(),
+            item_id: None,
+            item_name: None,
+            ok: task.ok,
+            message: format!("扫描完成 · {} 个媒体条目", task.items),
+        });
         self.persist()?;
         Ok(task)
     }
@@ -344,6 +462,221 @@ impl RuntimeState {
         let total = filtered.len();
         let page = filtered.into_iter().skip(start).take(limit).collect();
         Ok((page, total))
+    }
+
+    /// 追加活动事件并按总量上限裁剪。
+    pub fn push_event(&self, event: ActivityEvent) -> Result<(), String> {
+        {
+            let mut events = self
+                .events
+                .write()
+                .map_err(|_| "活动记录锁已损坏".to_owned())?;
+            events.insert(0, event);
+            events.truncate(MAX_EVENTS);
+        }
+        self.persist()
+    }
+
+    pub fn events(
+        &self,
+        user_id: &str,
+        kind: Option<&str>,
+        start: usize,
+        limit: usize,
+    ) -> Result<(Vec<ActivityEvent>, usize), String> {
+        let events = self
+            .events
+            .read()
+            .map_err(|_| "活动记录锁已损坏".to_owned())?;
+        let filtered: Vec<ActivityEvent> = events
+            .iter()
+            .filter(|e| e.user_id == user_id)
+            .filter(|e| kind.is_none_or(|k| e.kind == k))
+            .cloned()
+            .collect();
+        let total = filtered.len();
+        let page = filtered.into_iter().skip(start).take(limit).collect();
+        Ok((page, total))
+    }
+
+    pub fn favorites(&self, user_id: &str) -> Vec<Favorite> {
+        self.favorites
+            .read()
+            .map(|all| {
+                all.iter()
+                    .filter(|f| f.user_id == user_id)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn set_favorite(&self, user_id: &str, item_id: &str, favorite: bool) -> Result<(), String> {
+        {
+            let mut all = self
+                .favorites
+                .write()
+                .map_err(|_| "收藏锁已损坏".to_owned())?;
+            all.retain(|f| !(f.user_id == user_id && f.item_id == item_id));
+            if favorite {
+                all.push(Favorite {
+                    user_id: user_id.to_owned(),
+                    item_id: item_id.to_owned(),
+                    created_at: now_ms(),
+                });
+            }
+        }
+        self.persist()
+    }
+
+    pub fn progress(&self, user_id: &str) -> Vec<PlaybackProgress> {
+        self.progress
+            .read()
+            .map(|all| {
+                all.iter()
+                    .filter(|p| p.user_id == user_id)
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn set_progress(&self, entry: PlaybackProgress) -> Result<(), String> {
+        {
+            let mut all = self
+                .progress
+                .write()
+                .map_err(|_| "播放进度锁已损坏".to_owned())?;
+            all.retain(|p| !(p.user_id == entry.user_id && p.item_id == entry.item_id));
+            all.push(entry);
+        }
+        self.persist()
+    }
+
+    pub fn remove_progress(&self, user_id: &str, item_id: &str) -> Result<(), String> {
+        {
+            let mut all = self
+                .progress
+                .write()
+                .map_err(|_| "播放进度锁已损坏".to_owned())?;
+            all.retain(|p| !(p.user_id == user_id && p.item_id == item_id));
+        }
+        self.persist()
+    }
+
+    pub fn settings(&self) -> RuntimeSettings {
+        self.settings.read().map(|s| s.clone()).unwrap_or_default()
+    }
+
+    pub fn update_settings(&self, updated: RuntimeSettings) -> Result<RuntimeSettings, String> {
+        {
+            let mut current = self
+                .settings
+                .write()
+                .map_err(|_| "设置锁已损坏".to_owned())?;
+            if let Some(name) = updated.server_name {
+                let name = name.trim().to_owned();
+                if name.is_empty() {
+                    return Err("服务名称不能为空".to_owned());
+                }
+                current.server_name = Some(name);
+            }
+            if let Some(exts) = updated.scan_extensions {
+                let list: Vec<String> = exts
+                    .into_iter()
+                    .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+                    .filter(|e| !e.is_empty())
+                    .collect();
+                if list.is_empty() {
+                    return Err("扫描扩展名不能为空".to_owned());
+                }
+                current.scan_extensions = Some(list);
+            }
+            let merged = current.clone();
+            drop(current);
+            self.persist()?;
+            Ok(merged)
+        }
+    }
+
+    pub fn jobs(
+        &self,
+        status: Option<&str>,
+        start: usize,
+        limit: usize,
+    ) -> (Vec<JobRecord>, usize) {
+        let jobs = self.jobs.read().map(|all| {
+            all.iter()
+                .filter(|j| status.is_none_or(|s| j.status == s))
+                .cloned()
+                .collect::<Vec<_>>()
+        });
+        let Ok(filtered) = jobs else {
+            return (Vec::new(), 0);
+        };
+        let total = filtered.len();
+        let page = filtered.into_iter().skip(start).take(limit).collect();
+        (page, total)
+    }
+
+    pub fn job(&self, id: &str) -> Option<JobRecord> {
+        self.jobs.read().ok()?.iter().find(|j| j.id == id).cloned()
+    }
+
+    pub fn create_job(&self, job_type: &str, library_ids: Vec<String>, total: usize) -> JobRecord {
+        let job = JobRecord {
+            id: stable_guid(&format!(
+                "job:{}:{}:{}",
+                job_type,
+                now_ms(),
+                library_ids.len()
+            )),
+            job_type: job_type.to_owned(),
+            status: "running".to_owned(),
+            started_at: now_ms(),
+            finished_at: None,
+            library_ids,
+            processed: 0,
+            total,
+            message: "执行中".to_owned(),
+        };
+        if let Ok(mut jobs) = self.jobs.write() {
+            jobs.insert(0, job.clone());
+            jobs.truncate(MAX_JOBS);
+        }
+        let _ = self.persist();
+        job
+    }
+
+    pub fn finish_job(
+        &self,
+        id: &str,
+        processed: usize,
+        status: &str,
+        message: &str,
+    ) -> Option<JobRecord> {
+        let updated = {
+            let mut jobs = self.jobs.write().ok()?;
+            let job = jobs.iter_mut().find(|j| j.id == id)?;
+            job.processed = processed;
+            job.status = status.to_owned();
+            job.finished_at = Some(now_ms());
+            job.message = message.to_owned();
+            job.clone()
+        };
+        let _ = self.persist();
+        Some(updated)
+    }
+
+    pub fn cancel_job(&self, id: &str) -> Option<JobRecord> {
+        {
+            let jobs = self.jobs.read().ok()?;
+            let job = jobs.iter().find(|j| j.id == id)?;
+            if job.status != "running" {
+                return Some(job.clone());
+            }
+        }
+        self.finish_job(id, 0, "cancelled", "已取消")
     }
 
     pub fn users(&self) -> Result<Vec<LocalUser>, String> {
@@ -590,6 +923,7 @@ impl RuntimeState {
             *guard = libraries;
         }
         self.persist_libraries()?;
-        self.persist()
+        self.persist()?;
+        Ok(())
     }
 }

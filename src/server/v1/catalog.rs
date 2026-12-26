@@ -1,0 +1,316 @@
+use crate::{
+    error::AppError,
+    server::{stream, v1, AppState},
+    service::{access::Auth, catalog as domain},
+};
+use axum::{
+    extract::{Path, Query, State},
+    http::{header, HeaderMap},
+    response::Response,
+    Json,
+};
+use serde_json::{json, Value};
+use std::sync::Arc;
+
+fn item_dto_value(
+    item: &crate::media::model::MediaItem,
+    auth: &Auth,
+    state: &Arc<AppState>,
+) -> Value {
+    v1::item_value(auth, state, item)
+}
+
+fn visible_items<'a, 'b>(
+    auth: &'b Auth,
+    index: &'a crate::media::MediaIndex,
+) -> impl Iterator<Item = &'a crate::media::model::IndexedItem> + use<'a, 'b> {
+    index
+        .all_items()
+        .filter(|i| auth.can_see_library(&i.item.library_id))
+}
+
+fn find_item(
+    auth: &Auth,
+    state: &Arc<AppState>,
+    id: &str,
+) -> Result<crate::media::model::IndexedItem, AppError> {
+    let index = state
+        .index
+        .read()
+        .map_err(|_| AppError::Internal("媒体索引锁已损坏".to_owned()))?;
+    let indexed = index
+        .get(id)
+        .ok_or_else(|| AppError::NotFound("媒体条目不存在".to_owned()))?;
+    domain::ensure_library_access(auth, &indexed.item.library_id)?;
+    Ok(crate::media::model::IndexedItem {
+        item: indexed.item.clone(),
+        path: indexed.path.clone(),
+        poster_path: indexed.poster_path.clone(),
+    })
+}
+
+pub async fn libraries(auth: Auth, State(state): State<Arc<AppState>>) -> Json<Value> {
+    let index = state.index.read();
+    let infos = index.as_ref().map(|i| i.library_info()).unwrap_or_default();
+    drop(index);
+    let items: Vec<Value> = infos
+        .into_iter()
+        .filter(|info| auth.can_see_library(&info.id))
+        .map(|info| v1::view_dto(&info, &domain::server_id()))
+        .collect();
+    let total = items.len();
+    Json(v1::paged(items, total, &v1::PageQuery::default()))
+}
+
+pub async fn library_items(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+    Path(library_id): Path<String>,
+    Query(query): Query<v1::PageQuery>,
+) -> Result<Json<Value>, AppError> {
+    domain::ensure_library_access(&auth, &library_id)?;
+    let index = state
+        .index
+        .read()
+        .map_err(|_| AppError::Internal("媒体索引锁已损坏".to_owned()))?;
+    let items = index
+        .get_library(&library_id)
+        .map(|lib| lib.items.iter().map(|i| i.item.clone()).collect::<Vec<_>>())
+        .unwrap_or_default();
+    drop(index);
+    let total = items.len();
+    let page: Vec<Value> = items
+        .iter()
+        .skip(query.offset())
+        .take(query.page_size())
+        .map(|i| item_dto_value(i, &auth, &state))
+        .collect();
+    Ok(Json(v1::paged(page, total, &query)))
+}
+
+pub async fn home(auth: Auth, State(state): State<Arc<AppState>>) -> Json<Value> {
+    let index = state.index.read();
+    let infos = index.as_ref().map(|i| i.library_info()).unwrap_or_default();
+    let libraries: Vec<Value> = infos
+        .iter()
+        .filter(|info| auth.can_see_library(&info.id))
+        .map(|info| v1::view_dto(info, &domain::server_id()))
+        .collect();
+    let recent: Vec<Value> = index
+        .as_ref()
+        .map(|i| {
+            visible_items(&auth, i)
+                .take(24)
+                .map(|indexed| item_dto_value(&indexed.item, &auth, &state))
+                .collect()
+        })
+        .unwrap_or_default();
+    drop(index);
+    let favorites: Vec<Value> = state
+        .runtime
+        .favorites(auth.user_id())
+        .iter()
+        .filter_map(|f| find_item(&auth, &state, &f.item_id).ok())
+        .map(|indexed| item_dto_value(&indexed.item, &auth, &state))
+        .collect();
+    Json(json!({
+        "libraries": libraries,
+        "recentlyAdded": recent,
+        "favorites": favorites,
+    }))
+}
+
+pub async fn search(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<v1::PageQuery>,
+) -> Json<Value> {
+    let needle = query.q.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+    let index = state.index.read();
+    let items: Vec<crate::media::model::MediaItem> = index
+        .as_ref()
+        .map(|i| {
+            visible_items(&auth, i)
+                .filter(|indexed| {
+                    let title = indexed.item.title.to_ascii_lowercase();
+                    let file = indexed.item.file_name.to_ascii_lowercase();
+                    let series = indexed
+                        .item
+                        .series_name
+                        .as_deref()
+                        .unwrap_or("")
+                        .to_ascii_lowercase();
+                    let lib_ok = query
+                        .libraryId
+                        .as_deref()
+                        .is_none_or(|id| id == indexed.item.library_id);
+                    let kind_ok =
+                        query
+                            .kind
+                            .as_deref()
+                            .or(query.type_.as_deref())
+                            .is_none_or(|k| {
+                                let want = k.to_ascii_lowercase();
+                                want == "movie"
+                                    && indexed.item.kind == crate::media::model::ItemKind::Movie
+                                    || want == "episode"
+                                        && indexed.item.kind
+                                            == crate::media::model::ItemKind::Episode
+                            });
+                    lib_ok
+                        && kind_ok
+                        && (needle.is_empty()
+                            || title.contains(&needle)
+                            || file.contains(&needle)
+                            || series.contains(&needle))
+                })
+                .map(|indexed| indexed.item.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    drop(index);
+    let total = items.len();
+    let page: Vec<Value> = items
+        .iter()
+        .skip(query.offset())
+        .take(query.page_size())
+        .map(|i| item_dto_value(i, &auth, &state))
+        .collect();
+    Json(v1::paged(page, total, &query))
+}
+
+pub async fn favorites(auth: Auth, State(state): State<Arc<AppState>>) -> Json<Value> {
+    let items: Vec<Value> = state
+        .runtime
+        .favorites(auth.user_id())
+        .iter()
+        .filter_map(|f| find_item(&auth, &state, &f.item_id).ok())
+        .map(|indexed| item_dto_value(&indexed.item, &auth, &state))
+        .collect();
+    let total = items.len();
+    Json(v1::paged(items, total, &v1::PageQuery::default()))
+}
+
+pub async fn collection(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+    Path(collection_id): Path<String>,
+    Query(query): Query<v1::PageQuery>,
+) -> Result<Json<Value>, AppError> {
+    let index = state
+        .index
+        .read()
+        .map_err(|_| AppError::Internal("媒体索引锁已损坏".to_owned()))?;
+    let items: Vec<crate::media::model::MediaItem> = visible_items(&auth, &index)
+        .filter(|indexed| {
+            indexed.item.library_id == collection_id
+                || indexed
+                    .item
+                    .series_name
+                    .as_deref()
+                    .is_some_and(|s| s == collection_id)
+        })
+        .map(|indexed| indexed.item.clone())
+        .collect();
+    drop(index);
+    let total = items.len();
+    let page: Vec<Value> = items
+        .iter()
+        .skip(query.offset())
+        .take(query.page_size())
+        .map(|i| item_dto_value(i, &auth, &state))
+        .collect();
+    Ok(Json(json!({
+        "id": collection_id,
+        "items": page,
+        "total": total,
+    })))
+}
+
+pub async fn item(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    let indexed = find_item(&auth, &state, &id)?;
+    let mut value = item_dto_value(&indexed.item, &auth, &state);
+    let progress = state
+        .runtime
+        .progress(auth.user_id())
+        .into_iter()
+        .find(|p| p.item_id == id);
+    if let Some(p) = progress {
+        value["playbackProgress"] = json!({
+            "positionTicks": p.position_ticks,
+            "isPaused": p.is_paused,
+            "updatedAt": p.updated_at,
+        });
+    }
+    Ok(Json(value))
+}
+
+pub async fn similar(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Query(query): Query<v1::PageQuery>,
+) -> Result<Json<Value>, AppError> {
+    let target = find_item(&auth, &state, &id)?;
+    let index = state
+        .index
+        .read()
+        .map_err(|_| AppError::Internal("媒体索引锁已损坏".to_owned()))?;
+    let items: Vec<crate::media::model::MediaItem> = visible_items(&auth, &index)
+        .filter(|indexed| {
+            indexed.item.id != id
+                && (indexed.item.library_id == target.item.library_id
+                    || indexed.item.kind == target.item.kind
+                    || indexed.item.year == target.item.year)
+        })
+        .take(query.page_size().max(1))
+        .map(|indexed| indexed.item.clone())
+        .collect();
+    drop(index);
+    let total = items.len();
+    let page: Vec<Value> = items
+        .iter()
+        .map(|i| item_dto_value(i, &auth, &state))
+        .collect();
+    Ok(Json(v1::paged(page, total, &query)))
+}
+
+pub async fn image(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+    Path((id, image_type)): Path<(String, String)>,
+) -> Result<Response, AppError> {
+    let kind = image_type.to_ascii_lowercase();
+    if !matches!(kind.as_str(), "primary" | "backdrop" | "thumb") {
+        return Err(AppError::NotFound("不支持的图片类型".to_owned()));
+    }
+    let indexed = find_item(&auth, &state, &id)?;
+    let path = indexed
+        .poster_path
+        .ok_or_else(|| AppError::NotFound("封面不存在".to_owned()))?;
+    stream::image_response(path).await
+}
+
+pub async fn stream(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let path = v1::library_path(&state, &auth, &id)?;
+    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    stream::file_response(path, range).await
+}
+
+pub async fn download(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    stream(auth, State(state), Path(id), headers).await
+}

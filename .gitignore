@@ -4,10 +4,9 @@
 /data/
 /output/
 *.log
+*.tsbuildinfo
 /web/node_modules/
 /web/dist/
-/admin/node_modules/
-/admin/dist/
 /temp/
 
 # 编辑器与系统文件

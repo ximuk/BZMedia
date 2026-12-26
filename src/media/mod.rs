@@ -75,6 +75,7 @@ impl MediaIndex {
 
     /// 按 Emby 的 ParentId / SearchTerm / IncludeItemTypes 等条件筛选并分页。
     /// `allowed` 为当前账号可见的媒体库 ID；查询时先按账号过滤再筛选分页。
+    #[allow(dead_code)]
     pub fn query(
         &self,
         parent_id: Option<&str>,

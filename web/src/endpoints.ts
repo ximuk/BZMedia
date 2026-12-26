@@ -1,0 +1,57 @@
+import { api } from './api';
+import type {
+  ActivityEvent, Dashboard, DirectoryBrowse, HealthProbe, ItemDto, JobRecord, LibraryDto,
+  Paged, PlaybackRecord, ScanTask, SettingsDto, UserDto, ViewDto,
+} from './types';
+
+const q = (params: Record<string, string | number | undefined | null>) => {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') sp.set(k, String(v)); });
+  const s = sp.toString();
+  return s ? '?' + s : '';
+};
+
+export const endpoints = {
+  login: (username: string, password: string) => api.post<{ accessToken: string; user: UserDto }>('/api/v1/auth/login', { username, password }),
+  me: () => api.get<UserDto>('/api/v1/auth/me'),
+  logout: () => api.post<void>('/api/v1/auth/logout'),
+
+  home: () => api.get<{ libraries: ViewDto[]; recentlyAdded: ItemDto[]; favorites: ItemDto[] }>('/api/v1/home'),
+  libraries: () => api.get<Paged<ViewDto>>('/api/v1/libraries'),
+  libraryItems: (id: string, params: Record<string, string | number | undefined> = {}) => api.get<Paged<ItemDto>>('/api/v1/libraries/' + encodeURIComponent(id) + '/items' + q(params)),
+  search: (params: { q?: string; libraryId?: string; type?: string; page?: number; pageSize?: number }) => api.get<Paged<ItemDto>>('/api/v1/search' + q(params)),
+  favorites: () => api.get<Paged<ItemDto>>('/api/v1/favorites'),
+  item: (id: string) => api.get<ItemDto>('/api/v1/items/' + encodeURIComponent(id)),
+  similar: (id: string, pageSize = 12) => api.get<Paged<ItemDto>>('/api/v1/items/' + encodeURIComponent(id) + '/similar' + q({ pageSize })),
+  collection: (id: string) => api.get<{ id: string; items: ItemDto[]; total: number }>('/api/v1/collections/' + encodeURIComponent(id)),
+  favorite: (id: string, isFavorite = true) => api.put<{ itemId: string; isFavorite: boolean }>('/api/v1/items/' + encodeURIComponent(id) + '/favorite', { isFavorite }),
+  unfavorite: (id: string) => api.del<{ itemId: string; isFavorite: boolean }>('/api/v1/items/' + encodeURIComponent(id) + '/favorite'),
+  progress: (id: string, positionTicks: number, isPaused = false) => api.post('/api/v1/items/' + encodeURIComponent(id) + '/progress', { positionTicks, isPaused }),
+  continueWatching: () => api.get<Paged<ItemDto>>('/api/v1/continue-watching'),
+  removeContinueWatching: (id: string) => api.del<void>('/api/v1/continue-watching/' + encodeURIComponent(id)),
+  watchHistory: (params: { itemId?: string; action?: string; page?: number; pageSize?: number } = {}) => api.get<Paged<PlaybackRecord>>('/api/v1/watch-history' + q(params)),
+
+  dashboard: () => api.get<Dashboard>('/api/v1/admin/dashboard'),
+  healthProbe: () => api.get<HealthProbe>('/api/v1/admin/health'),
+  activity: (params: { status?: string; page?: number; pageSize?: number } = {}) => api.get<Paged<{ kind: string; at: number; ok?: boolean; text: string }>>('/api/v1/admin/activity' + q(params)),
+  audit: (params: { page?: number; pageSize?: number } = {}) => api.get<Paged<ActivityEvent>>('/api/v1/admin/audit' + q(params)),
+  jobs: (params: { status?: string; page?: number; pageSize?: number } = {}) => api.get<Paged<JobRecord>>('/api/v1/admin/jobs' + q(params)),
+  job: (id: string) => api.get<JobRecord>('/api/v1/admin/jobs/' + encodeURIComponent(id)),
+  cancelJob: (id: string) => api.post<{ job: JobRecord; cancelled: boolean }>('/api/v1/admin/jobs/' + encodeURIComponent(id) + '/cancel'),
+  scheduledTasks: () => api.get<{ items: { id: string; name: string; enabled: boolean; schedule: string }[]; total: number }>('/api/v1/admin/scheduled-tasks'),
+  triggerScan: () => api.post<{ ok: boolean; items: number; task: ScanTask }>('/api/v1/admin/tasks/scan'),
+  settings: () => api.get<SettingsDto>('/api/v1/admin/settings'),
+  patchSettings: (body: { serverName?: string; scanExtensions?: string[] }) => api.patch<SettingsDto>('/api/v1/admin/settings', body),
+  users: (params: { page?: number; pageSize?: number } = {}) => api.get<Paged<UserDto>>('/api/v1/admin/users' + q(params)),
+  user: (id: string) => api.get<UserDto>('/api/v1/admin/users/' + encodeURIComponent(id)),
+  createUser: (body: { name: string; password?: string; isAdministrator?: boolean; isDisabled?: boolean; libraryIds?: string[] }) => api.post<UserDto>('/api/v1/admin/users', body),
+  patchUser: (id: string, body: { name?: string; password?: string; isAdministrator?: boolean; isDisabled?: boolean; libraryIds?: string[] }) => api.patch<UserDto>('/api/v1/admin/users/' + encodeURIComponent(id), body),
+  deleteUser: (id: string) => api.del<void>('/api/v1/admin/users/' + encodeURIComponent(id)),
+  setUserLibraries: (id: string, libraryIds: string[]) => api.put<UserDto>('/api/v1/admin/users/' + encodeURIComponent(id) + '/libraries', { libraryIds }),
+  adminLibraries: (params: { page?: number; pageSize?: number } = {}) => api.get<Paged<LibraryDto>>('/api/v1/admin/libraries' + q(params)),
+  createLibrary: (body: { name: string; kind?: string; path?: string; paths?: string[] }) => api.post<Paged<LibraryDto>>('/api/v1/admin/libraries', body),
+  patchLibrary: (id: string, body: { name: string; kind?: string; path?: string; paths?: string[] }) => api.patch<Paged<LibraryDto>>('/api/v1/admin/libraries/' + encodeURIComponent(id), body),
+  deleteLibrary: (id: string) => api.del<Paged<LibraryDto>>('/api/v1/admin/libraries/' + encodeURIComponent(id)),
+  scanLibrary: (id: string) => api.post<{ ok: boolean; items: number; task: ScanTask }>('/api/v1/admin/libraries/' + encodeURIComponent(id) + '/scan'),
+  directoryBrowse: (path?: string) => api.get<DirectoryBrowse>('/api/v1/admin/directory-browse' + q({ path })),
+};

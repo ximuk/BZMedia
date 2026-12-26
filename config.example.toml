@@ -5,7 +5,7 @@
 host = "127.0.0.1"
 port = 8080
 web_dir = "web/dist"
-# 管理端静态产物目录（构建 admin/ 后由后端托管于 /admin）
+# 管理端静态产物目录预留；若该目录没有 index.html，则回退 web_dir（React 统一应用托管 /admin）
 admin_dir = "admin/dist"
 # 媒体库配置、扫描历史、播放记录与本地账号的持久化目录
 data_dir = "data"
