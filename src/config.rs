@@ -163,7 +163,7 @@ fn default_username() -> String {
 }
 
 fn default_extensions() -> Vec<String> {
-    ["mp4", "mkv", "webm", "avi", "mov", "m4v", "ts"]
+    ["mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "strm"]
         .iter()
         .map(|s| (*s).to_owned())
         .collect()

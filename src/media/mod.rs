@@ -1,5 +1,6 @@
 pub mod model;
 pub mod naming;
+pub mod strm;
 
 use crate::{config::Config, state::LibraryConfig};
 use model::{IndexedItem, ItemKind, LibraryInfo, MediaItem};
@@ -205,8 +206,19 @@ fn build_item(
         format!("{lib_id}:{relative}")
     };
     let id = crate::id::stable_guid(&format!("bzmedia-item:{id_seed}"));
-    let size = fs::metadata(path).ok()?.len();
     let container = path.extension()?.to_str()?.to_ascii_lowercase();
+    // .strm 指针文件：仅索引目标有效且未越出本媒体库的条目。
+    let size = if container == "strm" {
+        match strm::resolve(path, &lib.paths, extensions) {
+            Some(strm::StrmTarget::Local(target)) => {
+                fs::metadata(&target).map(|m| m.len()).unwrap_or(0)
+            }
+            Some(strm::StrmTarget::Remote(_)) => fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+            None => return None,
+        }
+    } else {
+        fs::metadata(path).ok()?.len()
+    };
     let poster_path = find_poster(path, extensions);
     let has_episode =
         lib.kind.parse_episodes() && parsed.season.is_some() && parsed.episode.is_some();

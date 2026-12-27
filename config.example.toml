@@ -25,6 +25,7 @@ api_key = ""
 # 配置持久化于 data_dir/libraries.json，重启后保持不变。
 # [[libraries]] 仅用于兼容旧配置或首次初始化迁移（支持 name/kind/path/paths 字段），默认留空。
 
-# 可选：自定义可扫描的视频扩展名（不区分大小写）
+# 可选：自定义可扫描的视频扩展名（不区分大小写，默认包含 .strm 指针文件）
+# .strm 内容取首个非空且非 # 开头的行：同库本地视频路径或 http(s) 地址（302 重定向，不代理）
 # [scan]
-# extensions = ["mp4", "mkv", "webm", "avi", "mov", "m4v", "ts"]
+# extensions = ["mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "strm"]

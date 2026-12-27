@@ -50,6 +50,9 @@ async fn main() {
         eprintln!("[error] {err}");
         std::process::exit(1);
     }
+    if let Some(extensions) = runtime.settings().scan_extensions {
+        config.scan.extensions = extensions;
+    }
     let libraries = runtime.libraries().unwrap_or_default();
     let index = MediaIndex::scan(&config, &libraries);
     let total: usize = index.all_items().count();

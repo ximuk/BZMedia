@@ -118,7 +118,7 @@ fn library_json(lib: &LibraryConfig) -> Value {
 
 pub fn refresh_index(state: &Arc<AppState>) -> Result<usize, AppError> {
     let libraries = state.runtime.libraries().map_err(AppError::Internal)?;
-    let new_index = MediaIndex::scan(&state.config, &libraries);
+    let new_index = MediaIndex::scan(&state.scan_config(), &libraries);
     let total = new_index.all_items().count();
     let mut guard = state
         .index
@@ -249,7 +249,7 @@ pub fn perform_scan(auth: &Auth, state: &Arc<AppState>) -> Result<Value, AppErro
     let allowed = &auth.user.library_ids;
     let (task_id, started_at) = state.runtime.begin_scan(auth.user_id(), allowed.len());
     let new_index = MediaIndex::scan(
-        &state.config,
+        &state.scan_config(),
         &state.runtime.libraries().map_err(AppError::Internal)?,
     );
     let count = new_index

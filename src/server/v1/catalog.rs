@@ -1,11 +1,13 @@
 use crate::{
     error::AppError,
+    media::{library_id, strm},
     server::{stream, v1, AppState},
     service::{access::Auth, catalog as domain},
 };
 use axum::{
+    body::Body,
     extract::{Path, Query, State},
-    http::{header, HeaderMap},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::Response,
     Json,
 };
@@ -303,6 +305,46 @@ pub async fn stream(
 ) -> Result<Response, AppError> {
     let path = v1::library_path(&state, &auth, &id)?;
     let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    if path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("strm"))
+    {
+        let lib_id = {
+            let index = state
+                .index
+                .read()
+                .map_err(|_| AppError::Internal("媒体索引锁已损坏".to_owned()))?;
+            index
+                .get(&id)
+                .map(|indexed| indexed.item.library_id.clone())
+                .ok_or_else(|| AppError::NotFound("媒体条目不存在".to_owned()))?
+        };
+        let roots = state
+            .runtime
+            .libraries()
+            .map_err(AppError::Internal)?
+            .into_iter()
+            .find(|lib| library_id(lib) == lib_id)
+            .map(|lib| lib.paths)
+            .unwrap_or_default();
+        let extensions = state.scan_config().scan.extensions;
+        return match strm::resolve(&path, &roots, &extensions) {
+            Some(strm::StrmTarget::Local(target)) => stream::file_response(target, range).await,
+            Some(strm::StrmTarget::Remote(url)) => {
+                let location = HeaderValue::from_str(&url)
+                    .map_err(|_| AppError::BadRequest("STRM 远程地址无效".to_owned()))?;
+                Response::builder()
+                    .status(StatusCode::FOUND)
+                    .header(header::LOCATION, location)
+                    .body(Body::empty())
+                    .map_err(|e| AppError::Internal(e.to_string()))
+            }
+            None => Err(AppError::NotFound(
+                "STRM 目标不可用或超出媒体库范围".to_owned(),
+            )),
+        };
+    }
     stream::file_response(path, range).await
 }
 

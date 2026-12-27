@@ -15,6 +15,17 @@ pub struct AppState {
     pub runtime: RuntimeState,
 }
 
+impl AppState {
+    /// 返回本次扫描应使用的扩展名：管理端运行期设置优先于 config.toml。
+    pub fn scan_config(&self) -> crate::config::Config {
+        let mut config = self.config.clone();
+        if let Some(extensions) = self.runtime.settings().scan_extensions {
+            config.scan.extensions = extensions;
+        }
+        config
+    }
+}
+
 pub fn router(state: Arc<AppState>) -> Router {
     let compat = emby::routes();
     Router::new()
