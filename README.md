@@ -170,7 +170,8 @@ cargo build --release
 - 启动时按当前媒体库列表递归扫描并建立内存索引；新增/修改/删除媒体库或手动重扫时重建索引。
 - 仅收录 `[scan].extensions` 允许的扩展名（管理端「系统设置」可覆盖），跳过点开头文件与目录，不跟随符号链接以避免循环。
 - 按 `SxxExx`（剧集/混合库）、1900–2099 年份与常见画质标签解析文件名；标题为空时回退上级目录名；条目 ID 由媒体库与相对路径稳定哈希生成，重启不变。
-- 封面优先取同目录 `poster.jpg/png/webp`，其次取与视频同名的图片；支持在扩展名中加入图片格式以扩展同名封面匹配。
+- 剧集库会向上查找剧集目录，从目录名提取剧名、年份与 `{tmdb-123456}` 形式的 TMDB ID，并清洗中文集数、画质与编码噪声；季集条目同步输出 `seriesName`、`productionYear` 与 `tmdbId`。
+- 封面优先取同目录 `poster.jpg/png/webp`，其次取与视频同名的图片；剧集目录的 `poster.jpg/png/webp` 也可作为整季海报；支持在扩展名中加入图片格式以扩展同名封面匹配。
 
 ### .strm 指针文件
 
@@ -187,6 +188,11 @@ cargo build --release
 - **本地（默认启用）**：依次查找 `<视频名>.meta.json`、`<视频名>.nfo`、`movie.nfo` / `tvshow.nfo`；支持大小写不敏感的 XML 标签与 CDATA，可指定 `title` / `series_name` / `year` / `season` / `episode` / `overview` / `poster`，海报只接受同目录本地图片，不读取远程或越界路径。无需任何网络或额外依赖。
 - **TMDB（默认关闭）**：配置 `[metadata.tmdb]` 或对应环境变量开启，按标题与年份检索电影或剧集；剧集另取对应季集信息。海报与搜索结果缓存于 `data_dir/metadata-cache`，默认缓存 30 天；网络异常时降级跳过，不影响扫描与播放。`api_key` 仅保存在服务端配置中，不会返回给前端。
 - **运行期开关与手动刮削**：管理端「系统设置」可切换 `metadataLocalNfo` / `metadataTmdbEnabled`（开启 TMDB 需已配置 `api_key`），点击「立即刮削」调用 `POST /api/v1/admin/metadata/scrape`（可选 `libraryId` 与 `force: true` 强制忽略缓存）并记录作业历史。
+
+### 技术信息侧车与首页聚合
+
+- 若视频或 `.strm` 同目录存在 `<文件名>-mediainfo.json`（Emby 风格媒体信息数组），扫描时读取其中 `Size`、`RunTimeTicks`、视频宽高与编码、音轨信息，用于展示真实文件大小、单集时长与分辨率（如 `4K`）；没有侧车文件时回退为 `.strm` 大小或不显示。侧车仅用于展示，不读取或暴露宿主机路径。
+- `GET /api/v1/home` 在 `recentlyAdded` 之外返回 `series`：按「媒体库 + 剧名」将季集条目聚合为剧级卡片（含集数、年份、分辨率、TMDB ID 与简介），首页 Hero 与「最新更新」优先展示剧级结果，避免平铺大量单集占位卡片。
 
 ## 测试与检查
 

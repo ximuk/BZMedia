@@ -91,6 +91,7 @@ pub async fn library_items(
 }
 
 pub async fn home(auth: Auth, State(state): State<Arc<AppState>>) -> Json<Value> {
+    let api_key = auth.user.access_token(&state.config.auth.api_key);
     let index = state.index.read();
     let infos = index.as_ref().map(|i| i.library_info()).unwrap_or_default();
     let libraries: Vec<Value> = infos
@@ -98,15 +99,16 @@ pub async fn home(auth: Auth, State(state): State<Arc<AppState>>) -> Json<Value>
         .filter(|info| auth.can_see_library(&info.id))
         .map(|info| v1::view_dto(info, &domain::server_id()))
         .collect();
-    let recent: Vec<Value> = index
+    let visible: Vec<&crate::media::model::IndexedItem> = index
         .as_ref()
-        .map(|i| {
-            visible_items(&auth, i)
-                .take(24)
-                .map(|indexed| item_dto_value(&indexed.item, &auth, &state))
-                .collect()
-        })
+        .map(|i| visible_items(&auth, i).collect())
         .unwrap_or_default();
+    let recent: Vec<Value> = visible
+        .iter()
+        .take(24)
+        .map(|indexed| item_dto_value(&indexed.item, &auth, &state))
+        .collect();
+    let series = group_series(&visible, &api_key);
     drop(index);
     let favorites: Vec<Value> = state
         .runtime
@@ -118,8 +120,108 @@ pub async fn home(auth: Auth, State(state): State<Arc<AppState>>) -> Json<Value>
     Json(json!({
         "libraries": libraries,
         "recentlyAdded": recent,
+        "series": series,
         "favorites": favorites,
     }))
+}
+
+/// 将剧集按「媒体库 + 剧名」聚合为剧级卡片，电影保持单条；保持首次出现顺序。
+fn group_series(visible: &[&crate::media::model::IndexedItem], api_key: &str) -> Vec<Value> {
+    use crate::media::model::ItemKind;
+    let mut keys: Vec<String> = Vec::new();
+    let mut groups: std::collections::HashMap<String, Vec<&crate::media::model::IndexedItem>> =
+        std::collections::HashMap::new();
+    for indexed in visible {
+        let key = match indexed.item.kind {
+            ItemKind::Episode => format!(
+                "series:{}:{}",
+                indexed.item.library_id,
+                indexed
+                    .item
+                    .series_name
+                    .as_deref()
+                    .unwrap_or(&indexed.item.title)
+            ),
+            ItemKind::Movie => format!("movie:{}", indexed.item.id),
+        };
+        if !groups.contains_key(&key) {
+            keys.push(key.clone());
+        }
+        groups.entry(key).or_default().push(indexed);
+    }
+
+    keys.into_iter()
+        .take(24)
+        .filter_map(|key| {
+            let group = groups.get(&key)?;
+            let first = *group.first()?;
+            let is_series = first.item.kind == ItemKind::Episode;
+            let poster = group
+                .iter()
+                .find(|i| i.item.has_poster)
+                .and_then(|i| i.poster_path.as_ref().map(|_| i.item.id.clone()));
+            let find_str = |f: fn(&crate::media::model::MediaItem) -> Option<String>| {
+                group.iter().find_map(|i| f(&i.item))
+            };
+            let mut obj = serde_json::Map::new();
+            obj.insert("id".into(), json!(first.item.id));
+            obj.insert(
+                "groupId".into(),
+                json!(crate::id::stable_guid(&format!("bzmedia-group:{key}"))),
+            );
+            obj.insert(
+                "type".into(),
+                json!(if is_series { "Series" } else { "Movie" }),
+            );
+            obj.insert(
+                "name".into(),
+                json!(if is_series {
+                    first
+                        .item
+                        .series_name
+                        .as_deref()
+                        .unwrap_or(&first.item.title)
+                } else {
+                    &first.item.title
+                }),
+            );
+            obj.insert("libraryId".into(), json!(first.item.library_id));
+            obj.insert("libraryName".into(), json!(first.item.library_name));
+            obj.insert(
+                "childCount".into(),
+                json!(if is_series { group.len() } else { 1 }),
+            );
+            obj.insert("size".into(), json!(first.item.size));
+            obj.insert("hasPrimaryImage".into(), json!(poster.is_some()));
+            if let Some(id) = poster {
+                obj.insert(
+                    "imageUrl".into(),
+                    json!(format!(
+                        "/api/v1/items/{id}/images/primary?api_key={api_key}"
+                    )),
+                );
+            }
+            if let Some(year) = group.iter().find_map(|i| i.item.year) {
+                obj.insert("productionYear".into(), json!(year));
+            }
+            if let Some(overview) = find_str(|i| i.overview.clone()) {
+                obj.insert("overview".into(), json!(overview));
+            }
+            if let Some(source) = find_str(|i| i.metadata_source.clone()) {
+                obj.insert("metadataSource".into(), json!(source));
+            }
+            if let Some(tmdb_id) = group.iter().find_map(|i| i.item.tmdb_id) {
+                obj.insert("tmdbId".into(), json!(tmdb_id));
+            }
+            if let Some(resolution) = find_str(|i| i.resolution.clone()) {
+                obj.insert("resolution".into(), json!(resolution));
+            }
+            if let Some(ticks) = group.iter().find_map(|i| i.item.run_time_ticks) {
+                obj.insert("runTimeTicks".into(), json!(ticks));
+            }
+            Some(Value::Object(obj))
+        })
+        .collect()
 }
 
 pub async fn search(

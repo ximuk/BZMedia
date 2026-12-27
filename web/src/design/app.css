@@ -71,11 +71,11 @@ a { color: inherit; } button, input, select { font: inherit; } button { cursor: 
 @media (prefers-reduced-motion: reduce) { .skeleton-poster, .btn[data-loading="true"]::after { animation: none; } }
 
 /* 外观切换：固定右上入口，浅色素宣默认，切主题保持当前页面与 ?state= */
-.theme-switcher { position: fixed; right: var(--space-4); bottom: var(--space-4); z-index: 40; display: inline-flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--surface-glass); box-shadow: var(--shadow-md); }
+.theme-switcher { display: inline-flex; align-items: center; gap: 4px; padding: 2px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: var(--surface-1); }
 .theme-switcher .ts-label { padding: 0 var(--space-2); font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
 .theme-switcher .ts-btn { min-width: 44px; min-height: 36px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-secondary); font-size: var(--text-sm); font-weight: 500; cursor: pointer; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .theme-switcher .ts-btn:hover { color: var(--text-primary); }
 .theme-switcher .ts-btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 html[data-theme="night"] .theme-switcher .ts-btn[aria-pressed="true"] { background: var(--vermilion); color: var(--text-primary); }
 .theme-switcher .ts-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-@media (max-width: 900px) { .theme-switcher { right: var(--space-2); bottom: var(--space-2); } .theme-switcher .ts-label { display: none; } }
+@media (max-width: 900px) { .theme-switcher .ts-label { display: none; } }

@@ -42,6 +42,15 @@ pub fn item_json(item: &crate::media::model::MediaItem) -> Value {
     obj.insert("MediaType".into(), json!("Video"));
     obj.insert("IsFolder".into(), json!(false));
     obj.insert("Size".into(), json!(item.size));
+    if let Some(tmdb_id) = item.tmdb_id {
+        obj.insert("TmdbId".into(), json!(tmdb_id));
+    }
+    if let Some(ticks) = item.run_time_ticks {
+        obj.insert("RunTimeTicks".into(), json!(ticks));
+    }
+    if let Some(resolution) = &item.resolution {
+        obj.insert("Resolution".into(), json!(resolution));
+    }
     obj.insert("Container".into(), json!(item.container));
     obj.insert("LocationType".into(), json!("FileSystem"));
     obj.insert("HasPrimaryImage".into(), json!(item.has_poster));
@@ -50,12 +59,11 @@ pub fn item_json(item: &crate::media::model::MediaItem) -> Value {
         obj.insert("ImageTags".into(), json!({ "Primary": "1" }));
         obj.insert("PrimaryImageTag".into(), json!("1"));
     }
+    if let Some(year) = item.year {
+        obj.insert("ProductionYear".into(), json!(year));
+    }
     match item.kind {
-        ItemKind::Movie => {
-            if let Some(year) = item.year {
-                obj.insert("ProductionYear".into(), json!(year));
-            }
-        }
+        ItemKind::Movie => {}
         ItemKind::Episode => {
             if let Some(series) = &item.series_name {
                 obj.insert("SeriesName".into(), json!(series));

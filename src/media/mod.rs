@@ -1,6 +1,7 @@
 pub mod model;
 pub mod naming;
 pub mod strm;
+pub mod tech;
 
 use crate::{config::Config, metadata::MetadataService, state::LibraryConfig};
 use model::{IndexedItem, ItemKind, LibraryInfo, MediaItem};
@@ -44,6 +45,7 @@ impl MediaIndex {
             for root in &lib.paths {
                 let mut root_items = Vec::new();
                 walk(
+                    root,
                     root,
                     lib,
                     &config.scan.extensions,
@@ -163,6 +165,7 @@ fn compare_items(a: &MediaItem, b: &MediaItem) -> Ordering {
 
 fn walk(
     dir: &Path,
+    lib_root: &Path,
     lib: &LibraryConfig,
     extensions: &[String],
     metadata: &MetadataService,
@@ -190,7 +193,7 @@ fn walk(
         }
         let path = entry.path();
         if file_type.is_dir() {
-            walk(&path, lib, extensions, metadata, force, out);
+            walk(&path, lib_root, lib, extensions, metadata, force, out);
         } else if file_type.is_file() {
             let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
                 continue;
@@ -201,7 +204,7 @@ fn walk(
             {
                 continue;
             }
-            if let Some(indexed) = build_item(&path, dir, lib, extensions, metadata, force) {
+            if let Some(indexed) = build_item(&path, lib_root, lib, extensions, metadata, force) {
                 out.push(indexed);
             }
         }
@@ -219,7 +222,13 @@ fn build_item(
     let file_name = path.file_name()?.to_str()?.to_owned();
     let stem = path.file_stem()?.to_str()?;
     let parent_hint = path.parent()?.file_name().and_then(|n| n.to_str());
-    let parsed = naming::parse(stem, parent_hint, lib.kind);
+    let series = find_series_dir(path, root);
+    let parsed = naming::parse_with_series(
+        stem,
+        series.as_ref().map(|(_, info)| info),
+        parent_hint,
+        lib.kind,
+    );
 
     let relative = path
         .strip_prefix(root)
@@ -246,9 +255,19 @@ fn build_item(
     } else {
         fs::metadata(path).ok()?.len()
     };
-    let mut poster_path = find_poster(path, extensions);
+    // Emby 的 <stem>-mediainfo.json 记录了远程媒体的真实大小与时长。
+    let tech = tech::read_sidecar(path);
+    let size = tech.as_ref().and_then(|t| t.size).unwrap_or(size);
+    let run_time_ticks = tech.as_ref().and_then(|t| t.run_time_ticks);
+    let resolution = tech.and_then(|t| t.resolution);
+    let mut poster_path = find_poster(
+        path,
+        extensions,
+        series.as_ref().map(|(dir, _)| dir.as_path()),
+    );
     let has_episode =
         lib.kind.parse_episodes() && parsed.season.is_some() && parsed.episode.is_some();
+    let tmdb_id = series.as_ref().and_then(|(_, info)| info.tmdb_id);
 
     let series_name = has_episode.then(|| parsed.title.clone());
     let title = if has_episode {
@@ -274,6 +293,9 @@ fn build_item(
         file_name,
         container,
         size,
+        tmdb_id,
+        run_time_ticks,
+        resolution,
         has_poster: poster_path.is_some(),
         overview: None,
         metadata_source: None,
@@ -287,19 +309,54 @@ fn build_item(
     })
 }
 
-fn find_poster(video: &Path, extensions: &[String]) -> Option<PathBuf> {
-    let dir = video.parent()?;
-    let stem = video.file_stem()?.to_str()?;
-    let mut candidates = vec![
-        dir.join("poster.jpg"),
-        dir.join("poster.png"),
-        dir.join("poster.webp"),
-    ];
-    for ext in extensions
-        .iter()
-        .filter(|e| matches!(e.as_str(), "jpg" | "jpeg" | "png" | "webp"))
-    {
-        candidates.push(dir.join(format!("{stem}.{ext}")));
+fn find_series_dir(path: &Path, root: &Path) -> Option<(PathBuf, naming::SeriesInfo)> {
+    let mut current = path.parent();
+    while let Some(dir) = current {
+        if dir == root {
+            break;
+        }
+        if let Some(name) = dir.file_name().and_then(|n| n.to_str()) {
+            if let Some(info) = naming::parse_series_dir(name) {
+                return Some((dir.to_path_buf(), info));
+            }
+        }
+        current = dir.parent();
     }
-    candidates.into_iter().find(|p| p.is_file())
+    None
+}
+
+fn find_poster(video: &Path, extensions: &[String], series_dir: Option<&Path>) -> Option<PathBuf> {
+    let mut dirs = vec![video.parent()?];
+    if let Some(dir) = series_dir {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    }
+    let stem = video.file_stem()?.to_str()?;
+    const NAMES: &[&str] = &[
+        "poster.jpg",
+        "poster.png",
+        "poster.webp",
+        "folder.jpg",
+        "folder.png",
+        "folder.webp",
+    ];
+    for dir in dirs {
+        for name in NAMES {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        for ext in extensions
+            .iter()
+            .filter(|e| matches!(e.as_str(), "jpg" | "jpeg" | "png" | "webp"))
+        {
+            let candidate = dir.join(format!("{stem}.{ext}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }

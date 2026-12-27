@@ -34,6 +34,35 @@ export interface ItemDto {
   playbackProgress?: { positionTicks: number; isPaused: boolean; updatedAt: number };
   overview?: string;
   metadataSource?: string;
+  tmdbId?: number;
+  runTimeTicks?: number;
+  resolution?: string;
+}
+
+export interface SeriesGroupDto {
+  id: string;
+  groupId: string;
+  type: 'Series' | 'Movie';
+  name: string;
+  libraryId: string;
+  libraryName: string;
+  childCount: number;
+  size: number;
+  hasPrimaryImage: boolean;
+  imageUrl?: string;
+  productionYear?: number;
+  overview?: string;
+  metadataSource?: string;
+  tmdbId?: number;
+  resolution?: string;
+  runTimeTicks?: number;
+}
+
+export interface HomeDto {
+  libraries: ViewDto[];
+  recentlyAdded: ItemDto[];
+  series: SeriesGroupDto[];
+  favorites: ItemDto[];
 }
 
 export interface ViewDto {

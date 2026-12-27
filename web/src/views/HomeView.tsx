@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, clearSession, formatBytes, formatDate, formatDuration, kindLabel, savedUser } from '../api';
+import { ApiError, clearSession, formatBytes, formatDuration, kindLabel, savedUser } from '../api';
 import { EmptyState, ErrorState } from '../components/StateBox';
 import { endpoints } from '../endpoints';
 import { IPlay, MARK, OrnamentIcon } from '../icons';
 import { navigate } from '../router';
-import type { ItemDto, UserDto, ViewDto } from '../types';
+import type { ItemDto, SeriesGroupDto, UserDto, ViewDto } from '../types';
 
 const link = (path: string) => (e: React.MouseEvent<HTMLAnchorElement>) => { e.preventDefault(); navigate(path); };
 
@@ -13,17 +13,23 @@ function progressMs(item: ItemDto): number {
   return ticks > 0 ? Math.round(ticks / 10000) : 0;
 }
 
-function heroDesc(item: ItemDto, libraryName: string): string {
+function heroDesc(group: SeriesGroupDto, libraryName: string): string {
+  if (group.overview) return group.overview.length > 120 ? group.overview.slice(0, 119) + '…' : group.overview;
   const parts: string[] = [];
-  if (item.seriesName) parts.push(`剧集「${item.seriesName}」`);
-  if (libraryName) parts.push(`来自「${libraryName}」`);
-  if (item.container) parts.push(`容器 ${item.container}`);
-  if (item.updatedAt) parts.push(`更新于 ${formatDate(item.updatedAt)}`);
+  if (group.type === 'Series') parts.push(`共 ${group.childCount} 集`);
+  if (group.resolution) parts.push(group.resolution);
+  if (group.runTimeTicks) parts.push('单集 ' + formatDuration(Math.round(group.runTimeTicks / 10000)));
+  if (group.metadataSource) parts.push('元数据 ' + group.metadataSource);
+  const lib = libraryName || group.libraryName;
+  if (lib) parts.push(`来自「${lib}」`);
+  const size = formatBytes(group.size);
+  if (size !== '—') parts.push(size);
   return parts.length ? parts.join(' · ') + '。' : '本地媒体条目，点击播放或查看详情。';
 }
 
 export default function HomeView() {
   const [libraries, setLibraries] = useState<ViewDto[]>([]);
+  const [series, setSeries] = useState<SeriesGroupDto[]>([]);
   const [recent, setRecent] = useState<ItemDto[]>([]);
   const [continueItems, setContinueItems] = useState<ItemDto[]>([]);
   const [loading, setLoading] = useState(true);
@@ -38,6 +44,7 @@ export default function HomeView() {
     try {
       const [home, cw] = await Promise.all([endpoints.home(), endpoints.continueWatching()]);
       setLibraries(home.libraries || []);
+      setSeries(home.series || []);
       setRecent(home.recentlyAdded || []);
       setContinueItems(cw.items || []);
       setHeroIndex(0);
@@ -49,9 +56,8 @@ export default function HomeView() {
   useEffect(() => { void load(); }, []);
 
   const admin = savedUser<UserDto>()?.isAdministrator === true;
-  const heroItems = recent.slice(0, 4);
+  const heroItems = series.slice(0, 4);
   const active = heroItems[heroIndex] || heroItems[0];
-  const libraryName = active ? libraries.find((lib) => lib.id === active.libraryId)?.name || '' : '';
   const shift = (delta: number) => {
     if (heroItems.length === 0) return;
     setHeroIndex((i) => (i + delta + heroItems.length) % heroItems.length);
@@ -81,7 +87,7 @@ export default function HomeView() {
     );
   }
 
-  if (libraries.length === 0 && recent.length === 0) {
+  if (libraries.length === 0 && series.length === 0 && recent.length === 0) {
     return (
       <section className='page'>
         <EmptyState
@@ -117,8 +123,11 @@ export default function HomeView() {
           </div>
           <div className='hero-copy'>
             <h2 className='hero-title'>{active.name}</h2>
-            <p className='hero-meta'>{active.productionYear || '年份未知'} <span>·</span> {active.type === 'Episode' ? '剧集' : '电影'} <span>·</span> {formatBytes(active.size)}</p>
-            <p className='hero-desc'>{heroDesc(active, libraryName)}</p>
+            <p className='hero-meta'>
+              {active.productionYear || '年份未知'} <span>·</span> {active.type === 'Series' ? `剧集 · 共 ${active.childCount} 集` : '电影'}
+              {(active.resolution || formatBytes(active.size) !== '—') && <> <span>·</span> {active.resolution || formatBytes(active.size)}</>}
+            </p>
+            <p className='hero-desc'>{heroDesc(active, '')}</p>
             <div className='hero-actions'>
               <a className='btn btn-primary' href={'#/watch/' + active.id} onClick={link('/watch/' + active.id)}><IPlay width={16} height={16} />播放</a>
               <a className='btn btn-secondary' href={'#/item/' + active.id} onClick={link('/item/' + active.id)}>查看详情</a>
@@ -128,7 +137,7 @@ export default function HomeView() {
             <button className='hero-arrow' type='button' aria-label='上一条精选' onClick={() => shift(-1)}>‹</button>
             <div className='hero-dots' role='tablist' aria-label='精选切换'>
               {heroItems.map((it, i) => (
-                <button key={it.id} className='hero-dot' type='button' role='tab' aria-label={`第 ${i + 1} 条`} aria-selected={i === heroIndex} onClick={() => setHeroIndex(i)} />
+                <button key={it.groupId} className='hero-dot' type='button' role='tab' aria-label={`第 ${i + 1} 条`} aria-selected={i === heroIndex} onClick={() => setHeroIndex(i)} />
               ))}
             </div>
             <button className='hero-arrow' type='button' aria-label='下一条精选' onClick={() => shift(1)}>›</button>
@@ -147,7 +156,6 @@ export default function HomeView() {
                   <span className='lib-veil' />
                   <span className='lib-caption'><strong>{lib.name}</strong><small>{kindLabel(lib.collectionType || lib.kind)} · {lib.itemCount} 项</small></span>
                 </span>
-                <span className='lib-name'>{lib.name}</span>
               </a>
             ))}
           </div>
@@ -179,20 +187,21 @@ export default function HomeView() {
         </section>
       )}
 
-      {recent.length > 0 && (
+      {series.length > 0 && (
         <section className='home-section' aria-labelledby='sec-new'>
-          <div className='section-head'><div><h2 id='sec-new'>最新更新 <a className='head-chevron' href='#/library' onClick={link('/library')} aria-label='查看全部媒体'>›</a></h2><span className='section-sub'>最近索引的 {recent.length} 个条目</span></div><a className='section-link' href='#/library' onClick={link('/library')}>完整列表 <span aria-hidden='true'>→</span></a></div>
+          <div className='section-head'><div><h2 id='sec-new'>最新更新 <a className='head-chevron' href='#/library' onClick={link('/library')} aria-label='查看全部媒体'>›</a></h2><span className='section-sub'>最近索引的 {series.length} 部作品</span></div><a className='section-link' href='#/library' onClick={link('/library')}>完整列表 <span aria-hidden='true'>→</span></a></div>
           <div className='rail'>
             <div className='rail-track poster-track' ref={posterRef}>
-              {recent.map((item, i) => (
-                <a key={item.id} className='poster-card' href={'#/item/' + item.id} onClick={link('/item/' + item.id)}>
+              {series.map((group, i) => (
+                <a key={group.groupId} className='poster-card' href={'#/item/' + group.id} onClick={link('/item/' + group.id)}>
                   <span className='poster-art' data-v={String(i % 5)}>
-                    {item.imageUrl ? (
-                      <img src={item.imageUrl} alt='' loading='lazy' style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
+                    {group.imageUrl ? (
+                      <img src={group.imageUrl} alt='' loading='lazy' style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
                     ) : <span className='poster-mark' aria-hidden='true'><OrnamentIcon size={28} /></span>}
-                    <span className='poster-count'>{item.type === 'Episode' && item.indexNumber ? 'E' + String(item.indexNumber).padStart(2, '0') : (item.type === 'Episode' ? '剧集' : '电影')}</span>
+                    <span className='poster-count'>{group.type === 'Series' ? group.childCount + ' 集' : '电影'}</span>
                   </span>
-                  <span className='poster-title'>{item.name}</span>
+                  <span className='poster-title'>{group.name}</span>
+                  <span className='poster-sub'>{[group.productionYear, group.resolution].filter(Boolean).join(' · ')}</span>
                 </a>
               ))}
             </div>

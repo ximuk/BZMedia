@@ -1,7 +1,7 @@
 import { api } from './api';
 import type {
   ActivityEvent, Dashboard, DirectoryBrowse, HealthProbe, ItemDto, JobRecord, LibraryDto,
-  Paged, PlaybackRecord, ScanTask, SettingsDto, UserDto, ViewDto,
+  HomeDto, Paged, PlaybackRecord, ScanTask, SettingsDto, UserDto, ViewDto,
 } from './types';
 
 const q = (params: Record<string, string | number | undefined | null>) => {
@@ -16,7 +16,7 @@ export const endpoints = {
   me: () => api.get<UserDto>('/api/v1/auth/me'),
   logout: () => api.post<void>('/api/v1/auth/logout'),
 
-  home: () => api.get<{ libraries: ViewDto[]; recentlyAdded: ItemDto[]; favorites: ItemDto[] }>('/api/v1/home'),
+  home: () => api.get<HomeDto>('/api/v1/home'),
   libraries: () => api.get<Paged<ViewDto>>('/api/v1/libraries'),
   libraryItems: (id: string, params: Record<string, string | number | undefined> = {}) => api.get<Paged<ItemDto>>('/api/v1/libraries/' + encodeURIComponent(id) + '/items' + q(params)),
   search: (params: { q?: string; libraryId?: string; type?: string; page?: number; pageSize?: number }) => api.get<Paged<ItemDto>>('/api/v1/search' + q(params)),

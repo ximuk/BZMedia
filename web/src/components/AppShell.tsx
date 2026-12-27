@@ -77,7 +77,6 @@ export default function AppShell({ user, onLogout, children }: { user: UserDto; 
 
   return (
     <div className="app-shell">
-      <ThemeSwitcher />
       <header className="bz-header">
         <div className="bz-header-row">
           <a className="bz-brand" href="#/" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
@@ -87,6 +86,7 @@ export default function AppShell({ user, onLogout, children }: { user: UserDto; 
           <form className="bz-toolbar" onSubmit={(e) => { e.preventDefault(); navigate('/search?q=' + encodeURIComponent(quickSearch)); }}>
             <input className="bz-input" type="search" placeholder="搜索媒体…" value={quickSearch} onChange={(e) => setQuickSearch(e.target.value)} aria-label="搜索媒体" />
           </form>
+          <div className="tb-themes"><ThemeSwitcher /></div>
           <div className="tb-actions">
             {user.isAdministrator && <button className="btn btn-secondary" type="button" onClick={rescan} disabled={scanning}><IRefresh /><span>{scanning ? '扫描中' : '重新扫描'}</span></button>}
             <span className="tb-user" title="当前登录账号"><span className="tb-avatar">{user.name.slice(0, 1).toUpperCase()}</span><span>{user.name}</span></span>

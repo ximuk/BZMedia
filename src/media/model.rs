@@ -23,6 +23,9 @@ pub struct MediaItem {
     pub file_name: String,
     pub container: String,
     pub size: u64,
+    pub tmdb_id: Option<u32>,
+    pub run_time_ticks: Option<u64>,
+    pub resolution: Option<String>,
     pub has_poster: bool,
     /// 刮削得到的简介；未刮削时为 None。
     pub overview: Option<String>,

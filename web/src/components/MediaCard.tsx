@@ -1,5 +1,5 @@
 import { useEffect, useState, type MouseEvent } from 'react';
-import { ApiError, clearSession, formatBytes } from '../api';
+import { ApiError, clearSession, formatBytes, formatDuration } from '../api';
 import { endpoints } from '../endpoints';
 import { IHeart } from '../icons';
 import { navigate } from '../router';
@@ -14,6 +14,8 @@ function itemSub(item: ItemDto): string {
   else if (item.type === 'Episode' && item.parentIndexNumber && item.indexNumber) {
     parts.push(`S${String(item.parentIndexNumber).padStart(2, '0')}E${String(item.indexNumber).padStart(2, '0')}`);
   }
+  if (item.resolution) parts.push(item.resolution);
+  if (item.runTimeTicks) parts.push(formatDuration(Math.round(item.runTimeTicks / 10000)));
   const size = formatBytes(item.size);
   if (size !== '—') parts.push(size);
   return parts.join(' · ') || '本地媒体';

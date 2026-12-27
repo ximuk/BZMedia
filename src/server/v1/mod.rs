@@ -128,6 +128,15 @@ pub fn item_dto(item: &MediaItem, api_key: &str, favorite: bool) -> Value {
     obj.insert("mediaType".into(), json!("Video"));
     obj.insert("isFolder".into(), json!(false));
     obj.insert("size".into(), json!(item.size));
+    if let Some(tmdb_id) = item.tmdb_id {
+        obj.insert("tmdbId".into(), json!(tmdb_id));
+    }
+    if let Some(ticks) = item.run_time_ticks {
+        obj.insert("runTimeTicks".into(), json!(ticks));
+    }
+    if let Some(resolution) = &item.resolution {
+        obj.insert("resolution".into(), json!(resolution));
+    }
     obj.insert("container".into(), json!(item.container));
     obj.insert("libraryId".into(), json!(item.library_id));
     obj.insert("parentId".into(), json!(item.library_id));
@@ -157,12 +166,11 @@ pub fn item_dto(item: &MediaItem, api_key: &str, favorite: bool) -> Value {
             )),
         );
     }
+    if let Some(year) = item.year {
+        obj.insert("productionYear".into(), json!(year));
+    }
     match item.kind {
-        ItemKind::Movie => {
-            if let Some(year) = item.year {
-                obj.insert("productionYear".into(), json!(year));
-            }
-        }
+        ItemKind::Movie => {}
         ItemKind::Episode => {
             if let Some(series) = &item.series_name {
                 obj.insert("seriesName".into(), json!(series));
