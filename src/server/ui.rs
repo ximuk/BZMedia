@@ -89,10 +89,19 @@ async fn serve_from(root: &Path, rel: &str, fallback: bool) -> Result<Response, 
 }
 
 fn html_or_asset(file: &Path, data: Vec<u8>) -> Result<Response, AppError> {
+    // HTML 入口禁止缓存，避免前端更新后浏览器继续使用旧 JS；Vite 带哈希资源可长期缓存。
+    let cache_control = if file.extension().and_then(|e| e.to_str()) == Some("html") {
+        "no-cache"
+    } else if file.to_string_lossy().contains("assets") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, crate::server::stream::mime_for(file))
         .header(header::CONTENT_LENGTH, data.len().to_string())
+        .header(header::CACHE_CONTROL, cache_control)
         .body(Body::from(data))
         .map_err(|e| AppError::Internal(e.to_string()))
 }
