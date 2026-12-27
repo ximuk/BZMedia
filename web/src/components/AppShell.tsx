@@ -78,52 +78,43 @@ export default function AppShell({ user, onLogout, children }: { user: UserDto; 
   return (
     <div className="app-shell">
       <ThemeSwitcher />
-      <aside className="bz-sidebar" aria-label="侧边导航">
-        <a className="bz-brand" href="#/" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
-          <span className="bz-mark"><MarkIcon size={22} /></span>
-          <span><strong>BZMedia</strong><small>个人媒体中心</small></span>
-        </a>
-        <button className="bz-side-search" type="button" onClick={() => navigate('/search')}>
-          <ISearch /><span>搜索媒体…</span><kbd>/</kbd>
-        </button>
-        <div className="bz-nav-group">
-          <span className="bz-nav-title">浏览</span>
-          {nav('/', '首页', <IHome />, path === '/')}
-          {nav('/favorites', '收藏', <IStar />, path === '/favorites')}
-          {nav('/history', '观看历史', <IHistory />, path === '/history')}
-        </div>
-        <div className="bz-nav-group">
-          <span className="bz-nav-title">媒体库</span>
-          {nav('/library', '全部媒体库', <IGrid />, path === '/library')}
-          {libraries.map((lib) => nav('/library/' + lib.id, lib.name, <IGrid />, path === '/library/:id' && parseRoute(route).params.libraryId === lib.id, lib.itemCount))}
-        </div>
-        <div className="bz-nav-group">
-          <span className="bz-nav-title">服务端</span>
-          {nav('/search', '搜索', <ISearch />, path === '/search')}
-          {user.isAdministrator && nav('/admin', '管理控制台', <ISettings />, adminActive)}
-          {user.isAdministrator && nav('/admin/activity', '活动记录', <IActivity />, path === '/admin/activity')}
-        </div>
-        <div className="bz-side-foot">
-          <div className="bz-side-user">
-            <span className="tb-avatar">{user.name.slice(0, 1).toUpperCase()}</span>
-            <span><strong>{user.name}</strong><small>{user.isAdministrator ? '管理员' : '普通用户'}</small></span>
-          </div>
-          {user.isAdministrator && <button className="bz-side-btn" type="button" onClick={rescan} disabled={scanning}><IRefresh />{scanning ? '正在扫描…' : '重新扫描'}</button>}
-          <button className="bz-side-btn" type="button" onClick={logout}><ILogout />退出登录</button>
-        </div>
-      </aside>
-      <div className="app-main">
-        <header className="bz-topbar">
-          <h1>{meta.title}</h1>
-          <span className="tb-sub">{meta.sub}</span>
+      <header className="bz-header">
+        <div className="bz-header-row">
+          <a className="bz-brand" href="#/" onClick={(e) => { e.preventDefault(); navigate('/'); }}>
+            <span className="bz-mark"><MarkIcon size={22} /></span>
+            <span><strong>BZMedia</strong><small>个人媒体中心</small></span>
+          </a>
+          <form className="bz-toolbar" onSubmit={(e) => { e.preventDefault(); navigate('/search?q=' + encodeURIComponent(quickSearch)); }}>
+            <input className="bz-input" type="search" placeholder="搜索媒体…" value={quickSearch} onChange={(e) => setQuickSearch(e.target.value)} aria-label="搜索媒体" />
+          </form>
           <div className="tb-actions">
-            <form className="bz-toolbar" style={{ margin: 0, flex: 1, minWidth: 0 }} onSubmit={(e) => { e.preventDefault(); navigate('/search?q=' + encodeURIComponent(quickSearch)); }}>
-              <input className="bz-input" style={{ flex: 1, minWidth: 0 }} type="search" placeholder="搜索片名、剧集…" value={quickSearch} onChange={(e) => setQuickSearch(e.target.value)} aria-label="搜索媒体" />
-            </form>
             {user.isAdministrator && <button className="btn btn-secondary" type="button" onClick={rescan} disabled={scanning}><IRefresh /><span>{scanning ? '扫描中' : '重新扫描'}</span></button>}
             <span className="tb-user" title="当前登录账号"><span className="tb-avatar">{user.name.slice(0, 1).toUpperCase()}</span><span>{user.name}</span></span>
+            <button className="bz-logout-btn" type="button" onClick={logout} title="退出登录" aria-label="退出登录"><ILogout /><span>退出</span></button>
           </div>
-        </header>
+        </div>
+        <nav className="bz-navbar" aria-label="顶部导航">
+          <div className="bz-nav-group">
+            <span className="bz-nav-title">浏览</span>
+            {nav('/', '首页', <IHome />, path === '/')}
+            {nav('/favorites', '收藏', <IStar />, path === '/favorites')}
+            {nav('/history', '观看历史', <IHistory />, path === '/history')}
+          </div>
+          <div className="bz-nav-group">
+            <span className="bz-nav-title">媒体库</span>
+            {nav('/library', '全部媒体库', <IGrid />, path === '/library')}
+            {libraries.map((lib) => nav('/library/' + lib.id, lib.name, <IGrid />, path === '/library/:id' && parseRoute(route).params.libraryId === lib.id, lib.itemCount))}
+          </div>
+          <div className="bz-nav-group">
+            <span className="bz-nav-title">服务端</span>
+            {nav('/search', '搜索', <ISearch />, path === '/search')}
+            {user.isAdministrator && nav('/admin', '管理控制台', <ISettings />, adminActive)}
+            {user.isAdministrator && nav('/admin/activity', '活动记录', <IActivity />, path === '/admin/activity')}
+          </div>
+        </nav>
+      </header>
+      <div className="app-main">
+        {!adminActive && <div className="bz-pagebar"><h1>{meta.title}</h1><span className="tb-sub">{meta.sub}</span></div>}
         <div className="bz-content">{children}</div>
       </div>
       <nav className="bz-tabbar" aria-label="移动端导航">
