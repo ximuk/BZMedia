@@ -29,6 +29,9 @@ impl AppState {
         if let Some(enabled) = settings.metadata_tmdb_enabled {
             config.metadata.tmdb.enabled = enabled;
         }
+        if let Some(key) = settings.metadata_tmdb_api_key {
+            config.metadata.tmdb.api_key = key;
+        }
         config
     }
 }

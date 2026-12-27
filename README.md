@@ -100,7 +100,7 @@ cargo build --release
 | `[[libraries]]` | `name` / `kind` / `path` / `paths` | 可选，旧配置兼容/首次初始化种子 | 默认 0 个库 |
 | `[scan]` | `extensions` | 允许扫描的视频扩展名（含 `.strm` 指针文件；管理端「系统设置」可覆盖） | `mp4/mkv/webm/avi/mov/m4v/ts/strm` |
 | `[metadata]` | `local_nfo` | 启用本地 `.nfo` / `.meta.json` 元数据与封面识别（运行期可切换） | `true` |
-| `[metadata.tmdb]` | `enabled` / `api_key` | 启用 TMDB 在线刮削；开启时必须提供 `api_key`，否则启动报错 | `false` / 空 |
+| `[metadata.tmdb]` | `enabled` / `api_key` | 启用 TMDB 在线刮削；开启时必须提供 `api_key`，否则启动报错；也可在管理端「服务器设置」页面填写密钥（保存于 `data/state.json`，不回传前端） | `false` / 空 |
 | `[metadata.tmdb]` | `language` / `cache_days` | TMDB 检索语言与搜索结果缓存天数（`force` 刮削跳过缓存） | `zh-CN` / `30` |
 
 也支持通过环境变量覆盖配置（优先级高于 `config.toml`）：`BZMEDIA_CONFIG`（指定配置文件路径）、`BZMEDIA_SERVER_HOST`、`BZMEDIA_SERVER_PORT`、`BZMEDIA_SERVER_DATA_DIR`、`BZMEDIA_AUTH_USERNAME`、`BZMEDIA_AUTH_PASSWORD`、`BZMEDIA_METADATA_LOCAL_NFO`、`BZMEDIA_METADATA_TMDB_ENABLED`、`BZMEDIA_METADATA_TMDB_API_KEY`、`BZMEDIA_METADATA_TMDB_LANGUAGE`；布尔变量接受 `true/false/1/0/yes/no/on/off`，非法值会拒绝启动。
@@ -186,8 +186,8 @@ cargo build --release
 元数据提供者按 `MetadataProvider` trait 抽象，扫描时按「本地优先、命中即止」顺序调用，结果写入条目的 `overview` / `metadataSource` 与海报字段：
 
 - **本地（默认启用）**：依次查找 `<视频名>.meta.json`、`<视频名>.nfo`、`movie.nfo` / `tvshow.nfo`；支持大小写不敏感的 XML 标签与 CDATA，可指定 `title` / `series_name` / `year` / `season` / `episode` / `overview` / `poster`，海报只接受同目录本地图片，不读取远程或越界路径。无需任何网络或额外依赖。
-- **TMDB（默认关闭）**：配置 `[metadata.tmdb]` 或对应环境变量开启，按标题与年份检索电影或剧集；剧集另取对应季集信息。海报与搜索结果缓存于 `data_dir/metadata-cache`，默认缓存 30 天；网络异常时降级跳过，不影响扫描与播放。`api_key` 仅保存在服务端配置中，不会返回给前端。
-- **运行期开关与手动刮削**：管理端「系统设置」可切换 `metadataLocalNfo` / `metadataTmdbEnabled`（开启 TMDB 需已配置 `api_key`），点击「立即刮削」调用 `POST /api/v1/admin/metadata/scrape`（可选 `libraryId` 与 `force: true` 强制忽略缓存）并记录作业历史。
+- **TMDB（默认关闭）**：在 `config.toml` 配置 `[metadata.tmdb]`、设置 `BZMEDIA_METADATA_TMDB_API_KEY` 环境变量，或直接在管理端「服务器设置 → 元数据刮削」粘贴 API Key 并点击「保存密钥」（密钥仅保存在本机 `data_dir/state.json`，不会回传前端）；开启后按标题与年份检索电影或剧集，剧集另取对应季集信息。海报与搜索结果缓存于 `data_dir/metadata-cache`，默认缓存 30 天；网络异常时降级跳过，不影响扫描与播放。
+- **运行期开关与手动刮削**：管理端「服务器设置」可切换 `metadataLocalNfo` / `metadataTmdbEnabled`（开启 TMDB 需已配置 `api_key`），点击「立即刮削元数据」调用 `POST /api/v1/admin/metadata/scrape`（可选 `libraryId` 与 `force: true` 强制忽略缓存）并记录作业历史。
 
 ### 技术信息侧车与首页聚合
 

@@ -144,6 +144,9 @@ pub struct RuntimeSettings {
     pub metadata_local_nfo: Option<bool>,
     #[serde(default)]
     pub metadata_tmdb_enabled: Option<bool>,
+    /// 管理端填写的 TMDB API Key；空串表示清除页面密钥，None 表示不修改。
+    #[serde(default)]
+    pub metadata_tmdb_api_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -601,6 +604,9 @@ impl RuntimeState {
             }
             if let Some(enabled) = updated.metadata_tmdb_enabled {
                 current.metadata_tmdb_enabled = Some(enabled);
+            }
+            if let Some(key) = updated.metadata_tmdb_api_key {
+                current.metadata_tmdb_api_key = Some(key.trim().to_owned());
             }
             let merged = current.clone();
             drop(current);

@@ -30,6 +30,8 @@ export default function SettingsView() {
   const [scrapeResult, setScrapeResult] = useState('');
   const [localNfo, setLocalNfo] = useState(true);
   const [tmdbEnabled, setTmdbEnabled] = useState(false);
+  const [tmdbApiKey, setTmdbApiKey] = useState('');
+  const [tmdbKeySaving, setTmdbKeySaving] = useState(false);
   const [error, setError] = useState('');
   const canAct = currentAdmin()?.isAdministrator === true;
 
@@ -44,6 +46,7 @@ export default function SettingsView() {
       setScanExtensions((s.scanExtensions || []).join(', '));
       setLocalNfo(!!s.metadataLocalNfo);
       setTmdbEnabled(!!s.metadataTmdbEnabled);
+      setTmdbApiKey('');
     } catch (e) {
       handleAdminError(e, '无法获取服务器设置');
       setError(e instanceof Error ? e.message : '无法获取服务器设置');
@@ -66,17 +69,35 @@ export default function SettingsView() {
         scanExtensions: extensions,
         metadataLocalNfo: localNfo,
         metadataTmdbEnabled: tmdbEnabled,
+        ...(tmdbApiKey.trim() ? { metadataTmdbApiKey: tmdbApiKey.trim() } : {}),
       });
       setSettings(res);
       setServerName(res.serverName);
       setScanExtensions((res.scanExtensions || []).join(', '));
       setLocalNfo(!!res.metadataLocalNfo);
       setTmdbEnabled(!!res.metadataTmdbEnabled);
+      setTmdbApiKey('');
       toast('服务器设置已保存');
     } catch (e) {
       handleAdminError(e, '保存服务器设置失败');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function saveTmdbKey(value?: string) {
+    setTmdbKeySaving(true);
+    try {
+      const key = (value ?? tmdbApiKey).trim();
+      const res = await endpoints.patchSettings({ metadataTmdbApiKey: key });
+      setSettings(res);
+      setTmdbEnabled(!!res.metadataTmdbEnabled);
+      setTmdbApiKey('');
+      toast(key ? 'TMDB API Key 已保存' : 'TMDB API Key 已清除');
+    } catch (e) {
+      handleAdminError(e, '保存 TMDB API Key 失败');
+    } finally {
+      setTmdbKeySaving(false);
     }
   }
 
@@ -156,8 +177,20 @@ export default function SettingsView() {
                 </label>
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                   <input type="checkbox" checked={tmdbEnabled} disabled={!canAct || !settings.metadataTmdbConfigured} onChange={(e) => setTmdbEnabled(e.target.checked)} />
-                  TMDB 在线刮削（未配置 api_key 时不可用）
+                  TMDB 在线刮削（需先配置 API Key）
                 </label>
+                <label>TMDB API Key
+                  <input className="bz-input" aria-label="TMDB API Key" type="password" autoComplete="off" value={tmdbApiKey} onChange={(e) => setTmdbApiKey(e.target.value)} disabled={!canAct || tmdbKeySaving} placeholder={settings.metadataTmdbConfigured ? '已配置；留空保存不改，输入新值可替换' : '粘贴 TMDB API Key'} />
+                </label>
+                <div className="modal-actions" style={{ marginTop: 0 }}>
+                  <button className="btn btn-secondary" type="button" disabled={!canAct || tmdbKeySaving || !tmdbApiKey.trim()} onClick={() => void saveTmdbKey()}>{tmdbKeySaving ? '保存中…' : '保存密钥'}</button>
+                  {settings.metadataTmdbConfigured ? (
+                    <button className="btn btn-secondary" type="button" disabled={!canAct || tmdbKeySaving} onClick={() => void saveTmdbKey('')}>清除密钥</button>
+                  ) : null}
+                </div>
+                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', margin: 0 }}>
+                  密钥状态：{settings.metadataTmdbConfigured ? '已配置' : '未配置'}（仅保存在本机数据目录，不回传页面）· 保存后勾选上方开关并点「保存设置」，再「立即刮削元数据」生效。
+                </p>
                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', margin: 0 }}>
                   当前数据源：{(settings.metadataProviders || []).join('、') || '无'} · 语言：{settings.metadataTmdbLanguage} · 本地优先，未命中再查 TMDB（缓存 30 天）
                 </p>

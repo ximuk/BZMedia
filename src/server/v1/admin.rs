@@ -237,6 +237,8 @@ pub struct SettingsBody {
         alias = "metadata_tmdb_enabled"
     )]
     pub metadata_tmdb_enabled: Option<bool>,
+    #[serde(default, alias = "metadataTmdbApiKey", alias = "metadata_tmdb_api_key")]
+    pub metadata_tmdb_api_key: Option<String>,
 }
 
 pub async fn get_settings(
@@ -251,10 +253,9 @@ pub async fn get_settings(
     let local_nfo = settings
         .metadata_local_nfo
         .unwrap_or(state.config.metadata.local_nfo);
-    let tmdb_enabled = settings
-        .metadata_tmdb_enabled
-        .unwrap_or(state.config.metadata.tmdb.enabled);
-    let tmdb_configured = !state.config.metadata.tmdb.api_key.trim().is_empty();
+    let effective = state.scan_config();
+    let tmdb_enabled = effective.metadata.tmdb.enabled;
+    let tmdb_configured = !effective.metadata.tmdb.api_key.trim().is_empty();
     let mut providers = Vec::new();
     if local_nfo {
         providers.push("local");
@@ -284,11 +285,14 @@ pub async fn patch_settings(
     Json(body): Json<SettingsBody>,
 ) -> Result<Json<Value>, AppError> {
     ensure_admin(&auth)?;
-    if body.metadata_tmdb_enabled == Some(true)
-        && state.config.metadata.tmdb.api_key.trim().is_empty()
-    {
+    let has_key = !state.scan_config().metadata.tmdb.api_key.trim().is_empty()
+        || body
+            .metadata_tmdb_api_key
+            .as_deref()
+            .is_some_and(|key| !key.trim().is_empty());
+    if body.metadata_tmdb_enabled == Some(true) && !has_key {
         return Err(AppError::BadRequest(
-            "TMDB 已启用但缺少 api_key，请先在 config.toml 或 BZMEDIA_METADATA_TMDB_API_KEY 中配置"
+            "TMDB 已启用但缺少 api_key，请在页面填写 TMDB API Key，或在 config.toml / BZMEDIA_METADATA_TMDB_API_KEY 中配置"
                 .to_owned(),
         ));
     }
@@ -299,6 +303,7 @@ pub async fn patch_settings(
             scan_extensions: body.scan_extensions,
             metadata_local_nfo: body.metadata_local_nfo,
             metadata_tmdb_enabled: body.metadata_tmdb_enabled,
+            metadata_tmdb_api_key: body.metadata_tmdb_api_key,
         })
         .map_err(AppError::BadRequest)?;
     get_settings(auth, State(state)).await
