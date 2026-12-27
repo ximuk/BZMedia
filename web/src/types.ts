@@ -32,6 +32,8 @@ export interface ItemDto {
   positionTicks?: number;
   updatedAt?: number;
   playbackProgress?: { positionTicks: number; isPaused: boolean; updatedAt: number };
+  overview?: string;
+  metadataSource?: string;
 }
 
 export interface ViewDto {
@@ -101,6 +103,8 @@ export interface HealthProbe {
 export interface SettingsDto {
   serverName: string; host: string; port: number; dataDir: string;
   scanExtensions: string[]; maxScanHistory: number; maxPlaybackHistory: number;
+  metadataLocalNfo: boolean; metadataTmdbEnabled: boolean; metadataTmdbConfigured: boolean;
+  metadataTmdbLanguage: string; metadataProviders: string[];
 }
 
 export interface DirectoryBrowse {

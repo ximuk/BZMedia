@@ -24,6 +24,10 @@ pub struct MediaItem {
     pub container: String,
     pub size: u64,
     pub has_poster: bool,
+    /// 刮削得到的简介；未刮削时为 None。
+    pub overview: Option<String>,
+    /// 元数据来源（local / tmdb）；未刮削时为 None。
+    pub metadata_source: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -4,6 +4,7 @@ use crate::{
     config::{normalize_library, validate_library, LibraryKind},
     error::AppError,
     media::{library_id, MediaIndex},
+    metadata::MetadataService,
     server::AppState,
     service::access::{ensure_admin, Auth},
     state::{LibraryConfig, ScanTask},
@@ -117,15 +118,26 @@ fn library_json(lib: &LibraryConfig) -> Value {
 }
 
 pub fn refresh_index(state: &Arc<AppState>) -> Result<usize, AppError> {
+    refresh_index_with(state, false).map(|(total, _)| total)
+}
+
+/// 重建索引并按当前配置刮削元数据，返回（条目总数，命中元数据的条目数）。
+pub fn refresh_index_with(state: &Arc<AppState>, force: bool) -> Result<(usize, usize), AppError> {
     let libraries = state.runtime.libraries().map_err(AppError::Internal)?;
-    let new_index = MediaIndex::scan(&state.scan_config(), &libraries);
+    let config = state.scan_config();
+    let metadata = MetadataService::from_config(&config);
+    let new_index = MediaIndex::scan_with(&config, &libraries, &metadata, force);
     let total = new_index.all_items().count();
+    let metadata_items = new_index
+        .all_items()
+        .filter(|indexed| indexed.item.metadata_source.is_some())
+        .count();
     let mut guard = state
         .index
         .write()
         .map_err(|_| AppError::Internal("媒体索引锁已损坏".to_owned()))?;
     *guard = new_index;
-    Ok(total)
+    Ok((total, metadata_items))
 }
 
 fn response(state: &Arc<AppState>, total: usize) -> Result<Json<Value>, AppError> {
@@ -248,9 +260,13 @@ pub struct DirectoryQuery {
 pub fn perform_scan(auth: &Auth, state: &Arc<AppState>) -> Result<Value, AppError> {
     let allowed = &auth.user.library_ids;
     let (task_id, started_at) = state.runtime.begin_scan(auth.user_id(), allowed.len());
-    let new_index = MediaIndex::scan(
-        &state.scan_config(),
+    let config = state.scan_config();
+    let metadata = MetadataService::from_config(&config);
+    let new_index = MediaIndex::scan_with(
+        &config,
         &state.runtime.libraries().map_err(AppError::Internal)?,
+        &metadata,
+        false,
     );
     let count = new_index
         .all_items()

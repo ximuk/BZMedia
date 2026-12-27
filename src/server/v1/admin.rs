@@ -229,6 +229,14 @@ pub struct SettingsBody {
     pub server_name: Option<String>,
     #[serde(default, alias = "scanExtensions")]
     pub scan_extensions: Option<Vec<String>>,
+    #[serde(default, alias = "metadataLocalNfo", alias = "metadata_local_nfo")]
+    pub metadata_local_nfo: Option<bool>,
+    #[serde(
+        default,
+        alias = "metadataTmdbEnabled",
+        alias = "metadata_tmdb_enabled"
+    )]
+    pub metadata_tmdb_enabled: Option<bool>,
 }
 
 pub async fn get_settings(
@@ -240,6 +248,20 @@ pub async fn get_settings(
     let extensions = settings
         .scan_extensions
         .unwrap_or_else(|| state.config.scan.extensions.clone());
+    let local_nfo = settings
+        .metadata_local_nfo
+        .unwrap_or(state.config.metadata.local_nfo);
+    let tmdb_enabled = settings
+        .metadata_tmdb_enabled
+        .unwrap_or(state.config.metadata.tmdb.enabled);
+    let tmdb_configured = !state.config.metadata.tmdb.api_key.trim().is_empty();
+    let mut providers = Vec::new();
+    if local_nfo {
+        providers.push("local");
+    }
+    if tmdb_enabled && tmdb_configured {
+        providers.push("tmdb");
+    }
     Ok(Json(json!({
         "serverName": settings.server_name.unwrap_or_else(|| "BZMedia".to_owned()),
         "host": state.config.server.host,
@@ -248,6 +270,11 @@ pub async fn get_settings(
         "scanExtensions": extensions,
         "maxScanHistory": state.config.server.max_scan_history,
         "maxPlaybackHistory": state.config.server.max_playback_history,
+        "metadataLocalNfo": local_nfo,
+        "metadataTmdbEnabled": tmdb_enabled,
+        "metadataTmdbConfigured": tmdb_configured,
+        "metadataTmdbLanguage": state.config.metadata.tmdb.language,
+        "metadataProviders": providers,
     })))
 }
 
@@ -257,14 +284,85 @@ pub async fn patch_settings(
     Json(body): Json<SettingsBody>,
 ) -> Result<Json<Value>, AppError> {
     ensure_admin(&auth)?;
+    if body.metadata_tmdb_enabled == Some(true)
+        && state.config.metadata.tmdb.api_key.trim().is_empty()
+    {
+        return Err(AppError::BadRequest(
+            "TMDB 已启用但缺少 api_key，请先在 config.toml 或 BZMEDIA_METADATA_TMDB_API_KEY 中配置"
+                .to_owned(),
+        ));
+    }
     state
         .runtime
         .update_settings(RuntimeSettings {
             server_name: body.server_name,
             scan_extensions: body.scan_extensions,
+            metadata_local_nfo: body.metadata_local_nfo,
+            metadata_tmdb_enabled: body.metadata_tmdb_enabled,
         })
         .map_err(AppError::BadRequest)?;
     get_settings(auth, State(state)).await
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ScrapeBody {
+    #[serde(default, alias = "libraryId")]
+    pub library_id: Option<String>,
+    #[serde(default)]
+    pub force: bool,
+}
+
+/// 手动触发元数据刮削；复用扫描链路并重炒内存索引。
+pub async fn scrape_metadata(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<ScrapeBody>,
+) -> Result<Json<Value>, AppError> {
+    ensure_admin(&auth)?;
+    let libraries = state.runtime.libraries().map_err(AppError::Internal)?;
+    let target_ids = match body.library_id.as_deref() {
+        Some(id) => {
+            if !libraries
+                .iter()
+                .any(|lib| crate::media::library_id(lib) == id)
+            {
+                return Err(AppError::NotFound("媒体库不存在".to_owned()));
+            }
+            vec![id.to_owned()]
+        }
+        None => libraries.iter().map(crate::media::library_id).collect(),
+    };
+    let job = state
+        .runtime
+        .create_job("metadata-scrape", target_ids, libraries.len());
+    let config = state.scan_config();
+    let mut providers = Vec::new();
+    if config.metadata.local_nfo {
+        providers.push("local");
+    }
+    if config.metadata.tmdb.enabled && !config.metadata.tmdb.api_key.trim().is_empty() {
+        providers.push("tmdb");
+    }
+    match libsvc::refresh_index_with(&state, body.force) {
+        Ok((items, metadata_items)) => {
+            state
+                .runtime
+                .finish_job(&job.id, metadata_items, "completed", "元数据刮削完成");
+            Ok(Json(json!({
+                "ok": true,
+                "items": items,
+                "metadataItems": metadata_items,
+                "providers": providers,
+                "job": job,
+            })))
+        }
+        Err(err) => {
+            state
+                .runtime
+                .finish_job(&job.id, 0, "failed", &err.message());
+            Err(err)
+        }
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]

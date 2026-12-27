@@ -29,3 +29,23 @@ api_key = ""
 # .strm 内容取首个非空且非 # 开头的行：同库本地视频路径或 http(s) 地址（302 重定向，不代理）
 # [scan]
 # extensions = ["mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "strm"]
+
+[metadata]
+# 本地元数据默认启用：读取同目录 <文件名>.meta.json / <文件名>.nfo / movie.nfo / tvshow.nfo
+# 以及同目录封面图；可在管理端「系统设置」运行期关闭或重新开启。
+local_nfo = true
+
+[metadata.tmdb]
+# 在线 TMDB 刮削默认关闭；启用时必须填写 api_key（或使用环境变量）。
+# API Key 仅保存在本机配置中，不会出现在前端接口响应里。
+enabled = false
+api_key = ""
+language = "zh-CN"
+# 搜索结果缓存天数；force 刮削会跳过缓存。
+cache_days = 30
+
+# 支持通过环境变量覆盖（优先级高于配置文件）：
+# BZMEDIA_SERVER_HOST / BZMEDIA_SERVER_PORT / BZMEDIA_SERVER_DATA_DIR
+# BZMEDIA_AUTH_USERNAME / BZMEDIA_AUTH_PASSWORD
+# BZMEDIA_METADATA_LOCAL_NFO / BZMEDIA_METADATA_TMDB_ENABLED
+# BZMEDIA_METADATA_TMDB_API_KEY / BZMEDIA_METADATA_TMDB_LANGUAGE

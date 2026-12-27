@@ -13,6 +13,8 @@ pub struct Config {
     pub scan: ScanConfig,
     #[serde(default)]
     pub auth: AuthConfig,
+    #[serde(default)]
+    pub metadata: MetadataConfig,
     /// 兼容旧配置中的静态媒体库；新部署默认 0 库，运行期库列表持久化在 libraries.json。
     #[serde(default)]
     pub libraries: Vec<LibraryConfig>,
@@ -99,6 +101,47 @@ impl AuthConfig {
 
 pub use crate::state::LibraryConfig;
 
+/// 元数据刮削配置：本地文件默认启用，在线数据源默认关闭。
+#[derive(Debug, Clone, Deserialize)]
+pub struct MetadataConfig {
+    #[serde(default = "default_local_nfo")]
+    pub local_nfo: bool,
+    #[serde(default)]
+    pub tmdb: TmdbConfig,
+}
+
+impl Default for MetadataConfig {
+    fn default() -> Self {
+        Self {
+            local_nfo: default_local_nfo(),
+            tmdb: TmdbConfig::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct TmdbConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default)]
+    pub api_key: String,
+    #[serde(default = "default_tmdb_language")]
+    pub language: String,
+    #[serde(default = "default_tmdb_cache_days")]
+    pub cache_days: u32,
+}
+
+impl Default for TmdbConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            api_key: String::new(),
+            language: default_tmdb_language(),
+            cache_days: default_tmdb_cache_days(),
+        }
+    }
+}
+
 /// 媒体库内容类型：电影、剧集、混合与家庭视频。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -162,6 +205,18 @@ fn default_username() -> String {
     "admin".to_owned()
 }
 
+fn default_local_nfo() -> bool {
+    true
+}
+
+fn default_tmdb_language() -> String {
+    "zh-CN".to_owned()
+}
+
+fn default_tmdb_cache_days() -> u32 {
+    30
+}
+
 fn default_extensions() -> Vec<String> {
     ["mp4", "mkv", "webm", "avi", "mov", "m4v", "ts", "strm"]
         .iter()
@@ -208,7 +263,82 @@ impl Config {
             config.scan.extensions = default_extensions();
         }
 
+        apply_env_overrides(&mut config)?;
+        if config.metadata.tmdb.enabled && config.metadata.tmdb.api_key.trim().is_empty() {
+            return Err(
+                "[metadata.tmdb] 已启用但需要 api_key（或环境变量 BZMEDIA_METADATA_TMDB_API_KEY）"
+                    .to_owned(),
+            );
+        }
+
         Ok(config)
+    }
+}
+
+/// 容器化部署用的环境变量覆盖，优先级高于 config.toml。
+fn apply_env_overrides(config: &mut Config) -> Result<(), String> {
+    if let Some(host) = env::var("BZMEDIA_SERVER_HOST")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        config.server.host = host.trim().to_owned();
+    }
+    if let Some(port) = env::var("BZMEDIA_SERVER_PORT")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        config.server.port = port
+            .trim()
+            .parse()
+            .map_err(|_| "BZMEDIA_SERVER_PORT 必须为有效端口".to_owned())?;
+    }
+    if let Some(dir) = env::var("BZMEDIA_SERVER_DATA_DIR")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        config.server.data_dir = PathBuf::from(dir.trim());
+    }
+    if let Some(user) = env::var("BZMEDIA_AUTH_USERNAME")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        config.auth.username = user.trim().to_owned();
+    }
+    if let Ok(password) = env::var("BZMEDIA_AUTH_PASSWORD") {
+        config.auth.password = password;
+    }
+    if let Some(v) = env::var("BZMEDIA_METADATA_LOCAL_NFO")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        config.metadata.local_nfo = parse_bool(&v, "BZMEDIA_METADATA_LOCAL_NFO")?;
+    }
+    if let Some(v) = env::var("BZMEDIA_METADATA_TMDB_ENABLED")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        config.metadata.tmdb.enabled = parse_bool(&v, "BZMEDIA_METADATA_TMDB_ENABLED")?;
+    }
+    if let Some(v) = env::var("BZMEDIA_METADATA_TMDB_API_KEY")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        config.metadata.tmdb.api_key = v.trim().to_owned();
+    }
+    if let Some(v) = env::var("BZMEDIA_METADATA_TMDB_LANGUAGE")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        config.metadata.tmdb.language = v.trim().to_owned();
+    }
+    Ok(())
+}
+
+fn parse_bool(value: &str, name: &str) -> Result<bool, String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "1" | "true" | "yes" | "on" => Ok(true),
+        "0" | "false" | "no" | "off" => Ok(false),
+        _ => Err(format!("{name} 必须为 true/false 或 1/0")),
     }
 }
 

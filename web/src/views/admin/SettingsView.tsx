@@ -26,6 +26,10 @@ export default function SettingsView() {
   const [scanExtensions, setScanExtensions] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [scraping, setScraping] = useState(false);
+  const [scrapeResult, setScrapeResult] = useState('');
+  const [localNfo, setLocalNfo] = useState(true);
+  const [tmdbEnabled, setTmdbEnabled] = useState(false);
   const [error, setError] = useState('');
   const canAct = currentAdmin()?.isAdministrator === true;
 
@@ -38,6 +42,8 @@ export default function SettingsView() {
       setHealth(h);
       setServerName(s.serverName || '');
       setScanExtensions((s.scanExtensions || []).join(', '));
+      setLocalNfo(!!s.metadataLocalNfo);
+      setTmdbEnabled(!!s.metadataTmdbEnabled);
     } catch (e) {
       handleAdminError(e, '无法获取服务器设置');
       setError(e instanceof Error ? e.message : '无法获取服务器设置');
@@ -58,15 +64,33 @@ export default function SettingsView() {
       const res = await endpoints.patchSettings({
         serverName: serverName.trim() || 'BZMedia',
         scanExtensions: extensions,
+        metadataLocalNfo: localNfo,
+        metadataTmdbEnabled: tmdbEnabled,
       });
       setSettings(res);
       setServerName(res.serverName);
       setScanExtensions((res.scanExtensions || []).join(', '));
+      setLocalNfo(!!res.metadataLocalNfo);
+      setTmdbEnabled(!!res.metadataTmdbEnabled);
       toast('服务器设置已保存');
     } catch (e) {
       handleAdminError(e, '保存服务器设置失败');
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function scrape() {
+    setScraping(true);
+    setScrapeResult('');
+    try {
+      const res = await endpoints.scrapeMetadata({ force: false });
+      setScrapeResult(`已扫描 ${res.items} 个条目，命中元数据 ${res.metadataItems} 个（来源：${res.providers.join('、') || '无'}）`);
+      await load();
+    } catch (e) {
+      handleAdminError(e, '刮削元数据失败');
+    } finally {
+      setScraping(false);
     }
   }
 
@@ -123,6 +147,27 @@ export default function SettingsView() {
           </div>
 
           <div>
+            <section className="surface panel" aria-labelledby="set-meta-title">
+              <h2 id="set-meta-title">元数据刮削</h2>
+              <div className="modal-form">
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input type="checkbox" checked={localNfo} disabled={!canAct} onChange={(e) => setLocalNfo(e.target.checked)} />
+                  本地元数据（.nfo / .meta.json，零依赖）
+                </label>
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                  <input type="checkbox" checked={tmdbEnabled} disabled={!canAct || !settings.metadataTmdbConfigured} onChange={(e) => setTmdbEnabled(e.target.checked)} />
+                  TMDB 在线刮削（未配置 api_key 时不可用）
+                </label>
+                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', margin: 0 }}>
+                  当前数据源：{(settings.metadataProviders || []).join('、') || '无'} · 语言：{settings.metadataTmdbLanguage} · 本地优先，未命中再查 TMDB（缓存 30 天）
+                </p>
+                {scrapeResult ? <div className="notice" role="status">{scrapeResult}</div> : null}
+                <div className="modal-actions" style={{ marginTop: 0 }}>
+                  <button className="btn btn-primary" type="button" disabled={!canAct || scraping} onClick={() => void scrape()}>{scraping ? '刮削中…' : '立即刮削元数据'}</button>
+                </div>
+              </div>
+            </section>
+
             <section className="surface panel" aria-labelledby="set-health-title">
               <h2 id="set-health-title">健康诊断</h2>
               {health ? (

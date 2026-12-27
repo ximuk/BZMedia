@@ -2,7 +2,7 @@ pub mod model;
 pub mod naming;
 pub mod strm;
 
-use crate::{config::Config, state::LibraryConfig};
+use crate::{config::Config, metadata::MetadataService, state::LibraryConfig};
 use model::{IndexedItem, ItemKind, LibraryInfo, MediaItem};
 use std::{
     cmp::Ordering,
@@ -24,6 +24,17 @@ pub struct MediaIndex {
 
 impl MediaIndex {
     pub fn scan(config: &Config, libraries: &[LibraryConfig]) -> Self {
+        let metadata = MetadataService::from_config(config);
+        Self::scan_with(config, libraries, &metadata, false)
+    }
+
+    /// 可指定元数据服务与是否强制忽略在线缓存的扫描入口。
+    pub fn scan_with(
+        config: &Config,
+        libraries: &[LibraryConfig],
+        metadata: &MetadataService,
+        force: bool,
+    ) -> Self {
         let mut result = Vec::with_capacity(libraries.len());
         let mut by_id = HashMap::new();
 
@@ -32,7 +43,14 @@ impl MediaIndex {
             let mut items = Vec::new();
             for root in &lib.paths {
                 let mut root_items = Vec::new();
-                walk(root, lib, &config.scan.extensions, &mut root_items);
+                walk(
+                    root,
+                    lib,
+                    &config.scan.extensions,
+                    metadata,
+                    force,
+                    &mut root_items,
+                );
                 items.append(&mut root_items);
             }
             items.sort_by(|a, b| compare_items(&a.item, &b.item));
@@ -143,7 +161,14 @@ fn compare_items(a: &MediaItem, b: &MediaItem) -> Ordering {
         .then(a.file_name.cmp(&b.file_name))
 }
 
-fn walk(dir: &Path, lib: &LibraryConfig, extensions: &[String], out: &mut Vec<IndexedItem>) {
+fn walk(
+    dir: &Path,
+    lib: &LibraryConfig,
+    extensions: &[String],
+    metadata: &MetadataService,
+    force: bool,
+    out: &mut Vec<IndexedItem>,
+) {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) => {
@@ -165,7 +190,7 @@ fn walk(dir: &Path, lib: &LibraryConfig, extensions: &[String], out: &mut Vec<In
         }
         let path = entry.path();
         if file_type.is_dir() {
-            walk(&path, lib, extensions, out);
+            walk(&path, lib, extensions, metadata, force, out);
         } else if file_type.is_file() {
             let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
                 continue;
@@ -176,7 +201,7 @@ fn walk(dir: &Path, lib: &LibraryConfig, extensions: &[String], out: &mut Vec<In
             {
                 continue;
             }
-            if let Some(indexed) = build_item(&path, dir, lib, extensions) {
+            if let Some(indexed) = build_item(&path, dir, lib, extensions, metadata, force) {
                 out.push(indexed);
             }
         }
@@ -188,6 +213,8 @@ fn build_item(
     root: &Path,
     lib: &LibraryConfig,
     extensions: &[String],
+    metadata: &MetadataService,
+    force: bool,
 ) -> Option<IndexedItem> {
     let file_name = path.file_name()?.to_str()?.to_owned();
     let stem = path.file_stem()?.to_str()?;
@@ -219,7 +246,7 @@ fn build_item(
     } else {
         fs::metadata(path).ok()?.len()
     };
-    let poster_path = find_poster(path, extensions);
+    let mut poster_path = find_poster(path, extensions);
     let has_episode =
         lib.kind.parse_episodes() && parsed.season.is_some() && parsed.episode.is_some();
 
@@ -230,7 +257,7 @@ fn build_item(
         parsed.title
     };
 
-    let item = MediaItem {
+    let mut item = MediaItem {
         id,
         library_id: lib_id,
         library_name: lib.name.clone(),
@@ -248,7 +275,10 @@ fn build_item(
         container,
         size,
         has_poster: poster_path.is_some(),
+        overview: None,
+        metadata_source: None,
     };
+    metadata.apply(&mut item, path, &mut poster_path, force);
 
     Some(IndexedItem {
         item,

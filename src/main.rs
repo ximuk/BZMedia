@@ -2,6 +2,7 @@ mod config;
 mod error;
 mod id;
 mod media;
+mod metadata;
 mod metrics;
 mod server;
 mod service;
@@ -54,6 +55,8 @@ async fn main() {
         config.scan.extensions = extensions;
     }
     let libraries = runtime.libraries().unwrap_or_default();
+    let metadata = crate::metadata::MetadataService::from_config(&config);
+    println!("元数据来源：{}", metadata.providers().join(", "));
     let index = MediaIndex::scan(&config, &libraries);
     let total: usize = index.all_items().count();
     println!("服务已启动：http://{addr}（兼容 API：http://{addr}/emby）");

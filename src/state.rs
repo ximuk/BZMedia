@@ -140,6 +140,10 @@ pub struct RuntimeSettings {
     pub server_name: Option<String>,
     #[serde(default)]
     pub scan_extensions: Option<Vec<String>>,
+    #[serde(default)]
+    pub metadata_local_nfo: Option<bool>,
+    #[serde(default)]
+    pub metadata_tmdb_enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -591,6 +595,12 @@ impl RuntimeState {
                     return Err("扫描扩展名不能为空".to_owned());
                 }
                 current.scan_extensions = Some(list);
+            }
+            if let Some(enabled) = updated.metadata_local_nfo {
+                current.metadata_local_nfo = Some(enabled);
+            }
+            if let Some(enabled) = updated.metadata_tmdb_enabled {
+                current.metadata_tmdb_enabled = Some(enabled);
             }
             let merged = current.clone();
             drop(current);

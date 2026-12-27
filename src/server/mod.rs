@@ -19,8 +19,15 @@ impl AppState {
     /// 返回本次扫描应使用的扩展名：管理端运行期设置优先于 config.toml。
     pub fn scan_config(&self) -> crate::config::Config {
         let mut config = self.config.clone();
-        if let Some(extensions) = self.runtime.settings().scan_extensions {
+        let settings = self.runtime.settings();
+        if let Some(extensions) = settings.scan_extensions {
             config.scan.extensions = extensions;
+        }
+        if let Some(enabled) = settings.metadata_local_nfo {
+            config.metadata.local_nfo = enabled;
+        }
+        if let Some(enabled) = settings.metadata_tmdb_enabled {
+            config.metadata.tmdb.enabled = enabled;
         }
         config
     }

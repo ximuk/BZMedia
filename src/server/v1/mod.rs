@@ -132,6 +132,12 @@ pub fn item_dto(item: &MediaItem, api_key: &str, favorite: bool) -> Value {
     obj.insert("libraryId".into(), json!(item.library_id));
     obj.insert("parentId".into(), json!(item.library_id));
     obj.insert("hasPrimaryImage".into(), json!(item.has_poster));
+    if let Some(overview) = &item.overview {
+        obj.insert("overview".into(), json!(overview));
+    }
+    if let Some(source) = &item.metadata_source {
+        obj.insert("metadataSource".into(), json!(source));
+    }
     obj.insert("isFavorite".into(), json!(favorite));
     obj.insert(
         "streamUrl".into(),
@@ -216,6 +222,10 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/v1/admin/jobs/{jobId}/cancel", post(admin::cancel_job))
         .route("/api/v1/admin/scheduled-tasks", get(admin::scheduled_tasks))
         .route("/api/v1/admin/tasks/scan", post(admin::trigger_scan))
+        .route(
+            "/api/v1/admin/metadata/scrape",
+            post(admin::scrape_metadata),
+        )
         .route(
             "/api/v1/admin/settings",
             get(admin::get_settings).patch(admin::patch_settings),
