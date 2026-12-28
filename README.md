@@ -2,7 +2,7 @@
 
 一个用 Rust 编写的轻量级个人媒体服务，面向家庭 / 局域网点播场景。
 后端提供面向 React 前端的 `/api/v1` 接口，同时保持 BZMedia API（兼容 Emby REST API 核心子集）挂载于 `/emby` 与根路径，既有 Emby 客户端可以直接接入。
-观影界面与管理控制台统一为一个 **React + TypeScript + Vite** 应用：视觉沿用 `design-c` 的素宣 / 星图 / 夜卷三套外观与设计源码，信息架构参考 Lux（侧栏分组、控制台仪表盘、活动记录等），不复制 Lux 源码。
+观影界面与管理控制台统一为一个 **React + TypeScript + Vite** 应用：视觉沿用 `design-c` 的素宣外观与设计源码，页面布局参考 Lux（通栏顶栏、居中 Hero、两列媒体库大卡、管理端固定左侧栏与状态行 / 统计 / 正在播放 / 活跃状况），不复制 Lux 源码。
 
 ## 项目定位
 
@@ -23,7 +23,7 @@
 - 元数据按 `MetadataProvider` 抽象接入：本地 `.nfo` / `.meta.json` 与同目录封面默认启用，TMDB 在线刮削可选开启并缓存于 `data_dir/metadata-cache`；扫描或管理端「立即刮削」时写入标题、年份、季集、简介与海报，可在「系统设置」运行期开关。
 - 收藏、继续观看、观看历史、相似推荐、虚拟合集；收藏与播放进度持久化于 `data/state.json`。
 - 管理控制台：运行时长、CPU / 内存 / 磁盘占用、健康诊断、活动与审计记录、作业状态、计划任务定义、媒体库与用户管理、服务器设置。
-- React 前端沿用 `design-c` 视觉与页面结构，参考 Lux 的三分组侧栏与管理台布局；支持素宣 / 星图 / 夜卷三套外观切换（localStorage 键 `bzmedia-theme`）。
+- React 前端沿用 `design-c` 视觉令牌，页面布局对齐 Lux：顶栏左品牌 Logo、中五项导航、右账号设置；首页通栏居中 Hero 与两列横幅媒体库卡；管理端固定左侧栏 + 服务器状态行 / 六项统计 / 正在播放 / 活跃状况。默认素宣外观。
 
 ## 目录结构
 
@@ -149,8 +149,8 @@ cargo build --release
 
 ## Web 前端
 
-单一 React + TypeScript + Vite 应用 `web/`：`src/design/` 原样复用 `design-c` 的全局与各屏 CSS，组件使用同源 DOM 结构与 `MarkIcon` / `OrnamentIcon` 品牌路径，仅注入真实数据、登录态与交互；侧栏与控制台布局参考 Lux 信息架构。路由采用 hash（`/ #/library #/favorites #/history #/search #/item/:id #/watch/:id #/admin`），所有视图静态引入。
-三套外观沿用 `design-c` 的 `html[data-theme=plain|star|night]` 语义令牌，切换按钮写入 `localStorage['bzmedia-theme']`。
+单一 React + TypeScript + Vite 应用 `web/`：`src/design/` 复用 `design-c` 的全局与各屏 CSS，并由 `lux-layout.css` 覆盖页面布局对齐 Lux；组件使用同源 DOM 结构与 `MarkIcon` / `OrnamentIcon` 品牌路径，仅注入真实数据、登录态与交互。顶栏为左品牌 Logo、中五项导航（首页 / 媒体库 / 收藏 / 历史 / 搜索）、右「账号设置」；管理端为左侧竖排菜单 + 主区状态行与统计。路由采用 hash（`/ #/library #/favorites #/history #/search #/item/:id #/watch/:id #/admin`），所有视图静态引入。
+视觉令牌沿用 `design-c` 的 `html[data-theme=plain|star|night]` 语义，默认 `plain`；界面不提供主题切换入口。
 
 ## 品牌与视觉资产
 

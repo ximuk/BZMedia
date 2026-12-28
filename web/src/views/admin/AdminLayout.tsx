@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { ApiError, clearSession, savedUser } from '../../api';
-import { IHome } from '../../icons';
+import { IActivity, IFolder, IHistory, IHome, IList, ISettings, IUsers } from '../../icons';
 import { navigate } from '../../router';
 import type { UserDto } from '../../types';
 import { endpoints } from '../../endpoints';
@@ -23,12 +23,12 @@ export function currentAdmin(): UserDto | null {
 }
 
 const NAV = [
-  { keys: ['', 'dashboard'], label: '仪表盘', href: '#/admin' },
-  { keys: ['libraries'], label: '媒体库', href: '#/admin/libraries' },
-  { keys: ['users'], label: '用户与权限', href: '#/admin/users' },
-  { keys: ['jobs'], label: '任务与日志', href: '#/admin/jobs' },
-  { keys: ['activity'], label: '活动记录', href: '#/admin/activity' },
-  { keys: ['settings'], label: '服务器设置', href: '#/admin/settings' },
+  { keys: ['', 'dashboard'], label: '仪表盘', href: '#/admin', Icon: IActivity },
+  { keys: ['libraries'], label: '媒体库', href: '#/admin/libraries', Icon: IFolder },
+  { keys: ['users'], label: '用户与权限', href: '#/admin/users', Icon: IUsers },
+  { keys: ['jobs'], label: '任务与日志', href: '#/admin/jobs', Icon: IList },
+  { keys: ['activity'], label: '活动记录', href: '#/admin/activity', Icon: IHistory },
+  { keys: ['settings'], label: '服务器设置', href: '#/admin/settings', Icon: ISettings },
 ];
 
 export default function AdminLayout({ section, children }: { section: string; children: ReactNode }) {
@@ -62,50 +62,47 @@ export default function AdminLayout({ section, children }: { section: string; ch
 
   return (
     <div className="bz-admin-page">
-      <div className="admin-head">
-        <div>
-          <h1>管理</h1>
-          <p>BZMedia 管理控制台 · 仅管理员可访问</p>
+      <aside className="admin-sidebar" aria-label="管理端导航">
+        <div className="admin-sidebar-head">
+          <span className="admin-sidebar-mark"><IActivity width={18} height={18} /></span>
+          <div><strong>BZMedia 控制台</strong><small>服务器管理</small></div>
         </div>
-        {me ? <span className="bz-badge">{me.name} · 管理员</span> : null}
-      </div>
-      <nav className="admin-subnav" aria-label="管理端导航">
-        {NAV.map((item) => {
-          const active = item.keys.includes(section);
-          return (
-            <a
-              key={item.label}
-              href={item.href}
-              className={active ? 'active' : ''}
-              aria-current={active ? 'page' : undefined}
-              onClick={(e) => go(e, item.href)}
-            >
-              {item.label}
-            </a>
-          );
-        })}
-      </nav>
-      {state === 'loading' ? (
-        <div className="state-box" style={{ marginTop: 'var(--space-6)' }}><p>正在验证管理员身份…</p></div>
-      ) : state === 'denied' ? (
-        <div className="state-box" style={{ marginTop: 'var(--space-6)' }} role="alert">
-          <div className="state-ornament" aria-hidden="true"><IHome width={30} height={30} /></div>
-          <h3>需要管理员权限</h3>
-          <p>当前账号不是管理员，无法访问 BZMedia 管理端。请联系管理员提升权限后重试。</p>
-          <div className="state-actions">
-            <button className="btn btn-primary" type="button" onClick={() => navigate('/')}>返回首页</button>
+        <nav className="admin-sidebar-nav">
+          {NAV.map(({ keys, label, href, Icon }) => {
+            const active = keys.includes(section);
+            return (
+              <a key={label} href={href} className={'admin-side-link' + (active ? ' active' : '')}
+                 aria-current={active ? 'page' : undefined} onClick={(e) => go(e, href)}>
+                <Icon width={16} height={16} /><span>{label}</span>
+              </a>
+            );
+          })}
+        </nav>
+        {me ? <div className="admin-sidebar-foot">{me.name} · 管理员</div> : null}
+      </aside>
+      <main className="admin-main">
+        {state === 'loading' ? (
+          <div className="state-box"><p>正在验证管理员身份…</p></div>
+        ) : state === 'denied' ? (
+          <div className="state-box" role="alert">
+            <div className="state-ornament" aria-hidden="true"><IHome width={30} height={30} /></div>
+            <h3>需要管理员权限</h3>
+            <p>当前账号不是管理员，无法访问 BZMedia 管理端。请联系管理员提升权限后重试。</p>
+            <div className="state-actions">
+              <button className="btn btn-primary" type="button" onClick={() => navigate('/')}>返回首页</button>
+            </div>
           </div>
-        </div>
-      ) : state === 'error' ? (
-        <div className="state-box" style={{ marginTop: 'var(--space-6)' }} role="alert">
-          <h3>无法验证管理员身份</h3>
-          <p>{message}</p>
-          <div className="state-actions">
-            <button className="btn btn-primary" type="button" onClick={() => window.location.reload()}>重新加载</button>
-            <button className="btn btn-secondary" type="button" onClick={() => navigate('/')}>返回首页</button>
+        ) : state === 'error' ? (
+          <div className="state-box" role="alert">
+            <h3>无法验证管理员身份</h3>
+            <p>{message}</p>
+            <div className="state-actions">
+              <button className="btn btn-primary" type="button" onClick={() => window.location.reload()}>重新加载</button>
+              <button className="btn btn-secondary" type="button" onClick={() => navigate('/')}>返回首页</button>
+            </div>
           </div>
-        </div>
-      ) : children}
+        ) : children}
+      </main>
     </div>
   );
 }

@@ -15,26 +15,11 @@ function isActive(key: string, path: string): boolean {
   return path === key;
 }
 
-function titleFor(path: string): { title: string; sub: string } {
-  switch (path) {
-    case '/': return { title: '发现首页', sub: '精选、最近更新与继续观看' };
-    case '/library': case '/library/:id': return { title: '媒体库', sub: '按库浏览本地媒体内容' };
-    case '/favorites': return { title: '我的收藏', sub: '已标记的影片与剧集' };
-    case '/history': return { title: '观看历史', sub: '播放记录与继续观看' };
-    case '/search': return { title: '搜索', sub: '按片名、文件名或剧集名查找' };
-    case '/item/:id': return { title: '媒体详情', sub: '条目信息与相似推荐' };
-    case '/watch/:id': return { title: '播放', sub: '本地媒体直连播放' };
-    case '/admin': case '/admin/:section': return { title: 'BZMedia 控制台', sub: '媒体库、账号与服务端管理' };
-    default: return { title: 'BZMedia', sub: '个人媒体中心' };
-  }
-}
-
 export default function AppShell({ children }: { children: ReactNode }) {
   const route = useRoute();
   const { path } = parseRoute(route);
   const [toast, setToast] = useState('');
   const adminActive = path.startsWith('/admin');
-  const meta = titleFor(path);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -74,8 +59,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       <div className="app-main">
-        {!adminActive && <div className="bz-pagebar"><h1>{meta.title}</h1><span className="tb-sub">{meta.sub}</span></div>}
-        <div className="bz-content">{children}</div>
+        <div className={'bz-content' + (adminActive ? ' bz-content-admin' : '')}>{children}</div>
       </div>
       {toast && <div className="bz-toast" role="status">{toast}</div>}
     </div>

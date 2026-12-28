@@ -81,7 +81,7 @@ export default function HomeView() {
 
   if (error) {
     return (
-      <section className='page'>
+      <section className='page lux-home'>
         <ErrorState title='无法加载首页内容' desc={error} onRetry={load} />
       </section>
     );
@@ -105,7 +105,7 @@ export default function HomeView() {
   }
 
   return (
-    <section className='page'>
+    <section className='page lux-home'>
       {active && (
         <section className='hero' aria-label='精选媒体'>
           <div className='hero-stage' aria-hidden='true'>
@@ -147,7 +147,7 @@ export default function HomeView() {
 
       {libraries.length > 0 && (
         <section className='home-section' aria-labelledby='sec-libs'>
-          <div className='section-head'><div><h2 id='sec-libs'>我的媒体库</h2><span className='section-sub'>共 {libraries.length} 个媒体库</span></div><a className='section-link' href='#/library' onClick={link('/library')}>全部媒体 <span aria-hidden='true'>→</span></a></div>
+          <div className='section-head'><h2 id='sec-libs'>我的媒体库</h2><div className='section-meta'><span className='section-sub'>{libraries.length} 个库</span><a className='section-link' href='#/library' onClick={link('/library')}>全部媒体 <span aria-hidden='true'>→</span></a></div></div>
           <div className='lib-grid'>
             {libraries.map((lib, i) => (
               <a key={lib.id} className='lib-card' href={'#/library/' + lib.id} onClick={link('/library/' + lib.id)}>
@@ -164,7 +164,7 @@ export default function HomeView() {
 
       {continueItems.length > 0 && (
         <section className='home-section' aria-labelledby='sec-continue'>
-          <div className='section-head'><div><h2 id='sec-continue'>继续观看 <a className='head-chevron' href='#/history' onClick={link('/history')} aria-label='查看全部观看记录'>›</a></h2><span className='section-sub'>共 {continueItems.length} 项</span></div><a className='section-link' href='#/history' onClick={link('/history')}>全部记录 <span aria-hidden='true'>→</span></a></div>
+          <div className='section-head'><h2 id='sec-continue'>继续观看 <a className='head-chevron' href='#/history' onClick={link('/history')} aria-label='查看全部观看记录'>›</a></h2><div className='section-meta'><span className='section-sub'>共 {continueItems.length} 项</span><a className='section-link' href='#/history' onClick={link('/history')}>全部记录 <span aria-hidden='true'>→</span></a></div></div>
           <div className='rail'>
             <div className='rail-track strip-track' ref={stripRef}>
               {continueItems.map((item, i) => {
@@ -189,7 +189,7 @@ export default function HomeView() {
 
       {series.length > 0 && (
         <section className='home-section' aria-labelledby='sec-new'>
-          <div className='section-head'><div><h2 id='sec-new'>最新更新 <a className='head-chevron' href='#/library' onClick={link('/library')} aria-label='查看全部媒体'>›</a></h2><span className='section-sub'>最近索引的 {series.length} 部作品</span></div><a className='section-link' href='#/library' onClick={link('/library')}>完整列表 <span aria-hidden='true'>→</span></a></div>
+          <div className='section-head'><h2 id='sec-new'>最新更新 <a className='head-chevron' href='#/library' onClick={link('/library')} aria-label='查看全部媒体'>›</a></h2><div className='section-meta'><span className='section-sub'>最近索引的 {series.length} 部作品</span><a className='section-link' href='#/library' onClick={link('/library')}>完整列表 <span aria-hidden='true'>→</span></a></div></div>
           <div className='rail'>
             <div className='rail-track poster-track' ref={posterRef}>
               {series.map((group, i) => (
