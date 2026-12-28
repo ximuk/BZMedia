@@ -134,6 +134,16 @@ pub fn refresh_index_with_cancel(
     force: bool,
     cancel: Option<&AtomicBool>,
 ) -> Result<(usize, usize), AppError> {
+    state
+        .runtime
+        .with_scan_lock(|| refresh_index_inner(state, force, cancel))
+}
+
+fn refresh_index_inner(
+    state: &Arc<AppState>,
+    force: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<(usize, usize), AppError> {
     let before = index_snapshot(state);
     let libraries = state.runtime.libraries().map_err(AppError::Internal)?;
     let config = state.scan_config();
@@ -158,7 +168,7 @@ pub fn refresh_index_with_cancel(
     Ok((total, metadata_items))
 }
 
-fn index_snapshot(state: &Arc<AppState>) -> Vec<(String, String)> {
+pub(crate) fn index_snapshot(state: &Arc<AppState>) -> Vec<(String, String)> {
     state
         .index
         .read()
@@ -172,7 +182,7 @@ fn index_snapshot(state: &Arc<AppState>) -> Vec<(String, String)> {
 }
 
 /// 对比扫描前后索引，异步分发 MEDIA_ADDED / MEDIA_REMOVED 事件。
-fn emit_diff(state: &Arc<AppState>, before: &[(String, String)]) {
+pub(crate) fn emit_diff(state: &Arc<AppState>, before: &[(String, String)]) {
     let after = index_snapshot(state);
     let old: std::collections::HashMap<&str, &str> = before
         .iter()
@@ -321,6 +331,12 @@ pub struct DirectoryQuery {
 
 /// 立即重建内存索引并记录当前账号的扫描任务。
 pub fn perform_scan(auth: &Auth, state: &Arc<AppState>) -> Result<Value, AppError> {
+    state
+        .runtime
+        .with_scan_lock(|| perform_scan_inner(auth, state))
+}
+
+fn perform_scan_inner(auth: &Auth, state: &Arc<AppState>) -> Result<Value, AppError> {
     let allowed = &auth.user.library_ids;
     let (task_id, started_at) = state.runtime.begin_scan(auth.user_id(), allowed.len());
     let before = index_snapshot(state);

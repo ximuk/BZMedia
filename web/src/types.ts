@@ -278,3 +278,28 @@ export interface ScheduledTaskPlan {
   enabled: boolean;
   intervalMinutes?: number;
 }
+
+/** 播放弹层：外挂字幕轨道 */
+export interface SubtitleTrack {
+  index: number;
+  label: string;
+  language: string;
+  format: string;
+  url: string;
+}
+
+/** 播放弹层：可选基础转码状态 */
+export interface TranscodeStatus {
+  available: boolean;
+  ffmpeg: boolean;
+  max_sessions: number;
+  sessions: Array<Record<string, unknown>>;
+}
+
+export type TranscodeProfile = 'remux' | 'audio' | 'h264';
+
+export interface TranscodeSession {
+  session_id: string;
+  playlist_url: string;
+  profile: TranscodeProfile;
+}

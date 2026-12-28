@@ -1,10 +1,11 @@
-import { api } from './api';
+import { api, apiFetch } from './api';
 import type {
   ActivityEvent, Dashboard, DirectoryBrowse, HealthProbe, ItemDto, JobRecord, LibraryDto,
   HomeDto, NotificationDelivery, NotificationDestination, NotificationDestinationInput,
   NotificationProviderDto, NotificationTestResult, Paged, PlaybackRecord, PluginDto,
   PluginHealthResult, PluginInstallRequest, PluginLogsResult, PluginStoreSource,
   PluginUpdateItem, ScheduledTaskPlan, ScanTask, SettingsDto, UserDto, ViewDto,
+  SubtitleTrack, TranscodeProfile, TranscodeSession, TranscodeStatus,
 } from './types';
 
 const q = (params: Record<string, string | number | undefined | null>) => {
@@ -33,6 +34,13 @@ export const endpoints = {
   continueWatching: () => api.get<Paged<ItemDto>>('/api/v1/continue-watching'),
   removeContinueWatching: (id: string) => api.del<void>('/api/v1/continue-watching/' + encodeURIComponent(id)),
   watchHistory: (params: { itemId?: string; action?: string; page?: number; pageSize?: number } = {}) => api.get<Paged<PlaybackRecord>>('/api/v1/watch-history' + q(params)),
+
+  // === 播放弹层：字幕与可选基础转码 ===
+  subtitles: (id: string) => api.get<SubtitleTrack[]>('/api/v1/items/' + encodeURIComponent(id) + '/subtitles'),
+  subtitleText: (id: string, index: number) => apiFetch<string>('/api/v1/items/' + encodeURIComponent(id) + '/subtitles/' + index),
+  transcodeStatus: () => api.get<TranscodeStatus>('/api/v1/transcode/status'),
+  startTranscode: (id: string, profile: TranscodeProfile) => api.post<TranscodeSession>('/api/v1/items/' + encodeURIComponent(id) + '/transcode', { profile }),
+  stopTranscode: (session: string) => api.del<void>('/api/v1/transcode/' + encodeURIComponent(session)),
 
   dashboard: () => api.get<Dashboard>('/api/v1/admin/dashboard'),
   healthProbe: () => api.get<HealthProbe>('/api/v1/admin/health'),

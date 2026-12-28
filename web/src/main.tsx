@@ -15,6 +15,7 @@ import './design/comp-page-head.css';
 import './design/comp-media-card.css';
 import './design/web.css';
 import './design/lux-layout.css';
+import './design/player.css';
 import { ThemeProvider } from './theme';
 import App from './App';
 

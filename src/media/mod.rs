@@ -5,6 +5,7 @@ pub mod tech;
 
 use crate::{config::Config, metadata::MetadataService, state::LibraryConfig};
 use model::{IndexedItem, ItemKind, LibraryInfo, MediaItem};
+use rusqlite::{params, OptionalExtension};
 use std::{
     cmp::Ordering,
     collections::HashMap,
@@ -39,6 +40,12 @@ impl MediaIndex {
         metadata: &MetadataService,
         force: bool,
     ) -> Self {
+        if !force {
+            let sig = Self::signature(config, libraries);
+            if let Some(cached) = Self::load_from_db(&config.server.data_dir, &sig) {
+                return cached;
+            }
+        }
         Self::scan_with_cancel(config, libraries, metadata, force, None)
     }
 
@@ -92,12 +99,233 @@ impl MediaIndex {
             });
         }
 
-        Self {
+        let index = Self {
             libraries: result,
             by_id,
+        };
+        let sig = Self::signature(config, libraries);
+        if let Err(err) = index.save_to_db(&config.server.data_dir, &sig) {
+            eprintln!("[BZMedia] 媒体索引持久化失败: {err}");
+        }
+        index
+    }
+
+    /// 计算索引缓存签名：扫描扩展名、元数据配置或媒体库列表变化即失效。
+    pub fn signature(config: &Config, libraries: &[LibraryConfig]) -> String {
+        format!(
+            "v1|{:?}|{:?}|{:?}|{:?}",
+            config.scan.extensions, config.metadata.local_nfo, config.metadata.tmdb, libraries
+        )
+    }
+
+    /// 从 SQLite 加载媒体索引缓存，避免每次启动全量遍历磁盘。
+    pub fn load_from_db(dir: &Path, signature: &str) -> Option<Self> {
+        crate::state::with_db_at(dir, |conn| {
+            let stored: Option<String> = conn
+                .query_row(
+                    "SELECT value FROM state_kv WHERE key = 'media_index_signature'",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()
+                .map_err(|e| format!("读取媒体索引签名失败: {e}"))?;
+            if stored.as_deref() != Some(signature) {
+                return Ok(None);
+            }
+            let mut stmt = conn
+                .prepare("SELECT id, info_json FROM media_libraries ORDER BY ord")
+                .map_err(|e| format!("准备读取媒体库缓存失败: {e}"))?;
+            let lib_rows = stmt
+                .query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })
+                .map_err(|e| format!("读取媒体库缓存失败: {e}"))?;
+            let mut libs: Vec<MediaLibrary> = Vec::new();
+            for row in lib_rows {
+                let (_id, info_json) = row.map_err(|e| format!("读取媒体库缓存行失败: {e}"))?;
+                let info: LibraryInfo = serde_json::from_str(&info_json)
+                    .map_err(|e| format!("解析媒体库缓存失败: {e}"))?;
+                libs.push(MediaLibrary {
+                    info,
+                    items: Vec::new(),
+                });
+            }
+            drop(stmt);
+            let mut stmt = conn
+                .prepare(
+                    "SELECT library_id, item_json, path, poster_path FROM media_items ORDER BY library_id, ord",
+                )
+                .map_err(|e| format!("准备读取媒体条目缓存失败: {e}"))?;
+            let item_rows = stmt
+                .query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                    ))
+                })
+                .map_err(|e| format!("读取媒体条目缓存失败: {e}"))?;
+            for row in item_rows {
+                let (lib_id, item_json, path, poster) =
+                    row.map_err(|e| format!("读取媒体条目缓存行失败: {e}"))?;
+                let item: MediaItem = serde_json::from_str(&item_json)
+                    .map_err(|e| format!("解析媒体条目缓存失败: {e}"))?;
+                if let Some(lib) = libs.iter_mut().find(|l| l.info.id == lib_id) {
+                    lib.items.push(IndexedItem {
+                        item,
+                        path: PathBuf::from(path),
+                        poster_path: poster.map(PathBuf::from),
+                    });
+                }
+            }
+            let mut index = Self {
+                libraries: libs,
+                by_id: HashMap::new(),
+            };
+            index.rebuild_by_id();
+            Ok(Some(index))
+        })
+        .ok()
+        .flatten()
+    }
+
+    /// 全量保存媒体索引到 SQLite（单事务替换，确保断电不产生半索引）。
+    pub fn save_to_db(&self, dir: &Path, signature: &str) -> Result<(), String> {
+        crate::state::with_db_at(dir, |conn| {
+            let tx = conn
+                .transaction()
+                .map_err(|e| format!("开启媒体索引事务失败: {e}"))?;
+            tx.execute("DELETE FROM media_libraries", [])
+                .map_err(|e| format!("清理媒体库缓存失败: {e}"))?;
+            tx.execute("DELETE FROM media_items", [])
+                .map_err(|e| format!("清理媒体条目缓存失败: {e}"))?;
+            {
+                let mut lib_stmt = tx
+                    .prepare("INSERT INTO media_libraries (id, info_json, ord) VALUES (?1, ?2, ?3)")
+                    .map_err(|e| format!("准备写入媒体库缓存失败: {e}"))?;
+                let mut item_stmt = tx
+                    .prepare(
+                        "INSERT INTO media_items (id, library_id, item_json, path, poster_path, ord) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    )
+                    .map_err(|e| format!("准备写入媒体条目缓存失败: {e}"))?;
+                for (lib_ord, lib) in self.libraries.iter().enumerate() {
+                    let info_json = serde_json::to_string(&lib.info)
+                        .map_err(|e| format!("序列化媒体库信息失败: {e}"))?;
+                    lib_stmt
+                        .execute(params![lib.info.id, info_json, lib_ord as i64])
+                        .map_err(|e| format!("写入媒体库缓存失败: {e}"))?;
+                    for (ord, indexed) in lib.items.iter().enumerate() {
+                        let item_json = serde_json::to_string(&indexed.item)
+                            .map_err(|e| format!("序列化媒体条目失败: {e}"))?;
+                        item_stmt
+                            .execute(params![
+                                indexed.item.id,
+                                lib.info.id,
+                                item_json,
+                                indexed.path.to_string_lossy().as_ref(),
+                                indexed
+                                    .poster_path
+                                    .as_ref()
+                                    .map(|p| p.to_string_lossy().into_owned()),
+                                ord as i64,
+                            ])
+                            .map_err(|e| format!("写入媒体条目缓存失败: {e}"))?;
+                    }
+                }
+            }
+            tx.execute(
+                "INSERT OR REPLACE INTO state_kv (key, value) VALUES ('media_index_signature', ?1)",
+                params![signature],
+            )
+            .map_err(|e| format!("写入媒体索引签名失败: {e}"))?;
+            tx.commit()
+                .map_err(|e| format!("提交媒体索引事务失败: {e}"))
+        })
+    }
+
+    /// 增量替换单个媒体库的缓存条目，供 watcher 局部重扫后调用。
+    pub fn save_library_to_db(
+        &self,
+        dir: &Path,
+        library_id: &str,
+        ord: usize,
+    ) -> Result<(), String> {
+        let Some(lib) = self.get_library(library_id) else {
+            return Ok(());
+        };
+        crate::state::with_db_at(dir, |conn| {
+            let tx = conn
+                .transaction()
+                .map_err(|e| format!("开启媒体索引事务失败: {e}"))?;
+            tx.execute(
+                "DELETE FROM media_items WHERE library_id = ?1",
+                params![library_id],
+            )
+            .map_err(|e| format!("清理媒体库条目失败: {e}"))?;
+            {
+                let mut stmt = tx
+                    .prepare(
+                        "INSERT INTO media_items (id, library_id, item_json, path, poster_path, ord) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    )
+                    .map_err(|e| format!("准备写入媒体条目失败: {e}"))?;
+                for (item_ord, indexed) in lib.items.iter().enumerate() {
+                    let item_json = serde_json::to_string(&indexed.item)
+                        .map_err(|e| format!("序列化媒体条目失败: {e}"))?;
+                    stmt.execute(params![
+                        indexed.item.id,
+                        library_id,
+                        item_json,
+                        indexed.path.to_string_lossy().as_ref(),
+                        indexed
+                            .poster_path
+                            .as_ref()
+                            .map(|p| p.to_string_lossy().into_owned()),
+                        item_ord as i64,
+                    ])
+                    .map_err(|e| format!("写入媒体条目失败: {e}"))?;
+                }
+            }
+            let info_json = serde_json::to_string(&lib.info)
+                .map_err(|e| format!("序列化媒体库信息失败: {e}"))?;
+            tx.execute(
+                "INSERT OR REPLACE INTO media_libraries (id, info_json, ord) VALUES (?1, ?2, ?3)",
+                params![library_id, info_json, ord as i64],
+            )
+            .map_err(|e| format!("写入媒体库信息失败: {e}"))?;
+            tx.commit()
+                .map_err(|e| format!("提交媒体索引事务失败: {e}"))
+        })
+    }
+
+    /// 增量更新后重建 id 映射与条目计数。
+    pub fn rebuild_by_id(&mut self) {
+        self.by_id.clear();
+        for (lib_idx, lib) in self.libraries.iter_mut().enumerate() {
+            lib.info.item_count = lib.items.len();
+            for (item_idx, indexed) in lib.items.iter().enumerate() {
+                self.by_id
+                    .insert(indexed.item.id.clone(), (lib_idx, item_idx));
+            }
         }
     }
 
+    /// 扫描单个子目录（供 watcher 增量更新复用同一套媒体识别逻辑）。
+    /// `lib_root` 必须是媒体库根路径，保证生成相对路径与 item id 同全量扫描一致。
+    pub fn scan_directory(
+        dir: &Path,
+        lib_root: &Path,
+        lib: &LibraryConfig,
+        extensions: &[String],
+        metadata: &MetadataService,
+        force: bool,
+    ) -> Vec<IndexedItem> {
+        let mut items = Vec::new();
+        walk(
+            dir, lib_root, lib, extensions, metadata, force, &mut items, None,
+        );
+        items
+    }
     pub fn library_info(&self) -> Vec<LibraryInfo> {
         self.libraries.iter().map(|l| l.info.clone()).collect()
     }
@@ -174,7 +402,7 @@ pub fn library_id(lib: &crate::state::LibraryConfig) -> String {
     crate::id::stable_guid(&format!("bzmedia-lib:{}:{}", lib.name, paths))
 }
 
-fn compare_items(a: &MediaItem, b: &MediaItem) -> Ordering {
+pub(crate) fn compare_items(a: &MediaItem, b: &MediaItem) -> Ordering {
     a.title
         .to_lowercase()
         .cmp(&b.title.to_lowercase())
@@ -390,4 +618,71 @@ fn find_poster(video: &Path, extensions: &[String], series_dir: Option<&Path>) -
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::LibraryKind;
+
+    #[test]
+    fn caches_and_incremental_updates_index_in_sqlite() {
+        let nonce = crate::id::stable_guid(&format!(
+            "bzmedia-idx:{}:{}",
+            crate::state::now_ms(),
+            std::process::id()
+        ));
+        let dir = std::env::temp_dir().join(format!("bzmedia-idx-{nonce}"));
+        let root = dir.join("media");
+        fs::create_dir_all(&root).unwrap();
+        let first = root.join("Movie.2024.mkv");
+        let second = root.join("Second.2023.mp4");
+        fs::write(&first, b"video").unwrap();
+        fs::write(&second, b"video").unwrap();
+
+        let mut config: Config = toml::from_str("").unwrap();
+        config.server.data_dir = dir.clone();
+        let lib = LibraryConfig {
+            name: "电影".to_owned(),
+            kind: LibraryKind::Movie,
+            path: root.clone(),
+            paths: vec![root.clone()],
+        };
+        let metadata = MetadataService::from_config(&config);
+        let sig = MediaIndex::signature(&config, std::slice::from_ref(&lib));
+        let index = MediaIndex::scan_with(&config, std::slice::from_ref(&lib), &metadata, false);
+        assert_eq!(index.all_items().count(), 2);
+
+        let cached = MediaIndex::load_from_db(&dir, &sig).unwrap();
+        assert_eq!(cached.all_items().count(), 2);
+        assert_eq!(
+            cached
+                .all_items()
+                .map(|i| i.item.id.clone())
+                .collect::<Vec<_>>(),
+            index
+                .all_items()
+                .map(|i| i.item.id.clone())
+                .collect::<Vec<_>>()
+        );
+
+        // 删除磁盘文件后仍能命中缓存：证明启动不再全量遍历磁盘。
+        fs::remove_file(&second).unwrap();
+        let cached2 = MediaIndex::scan_with(&config, std::slice::from_ref(&lib), &metadata, false);
+        assert_eq!(cached2.all_items().count(), 2);
+
+        // 强制重扫后消失条目清理，SQLite 缓存同步更新。
+        let fresh = MediaIndex::scan_with_cancel(
+            &config,
+            std::slice::from_ref(&lib),
+            &metadata,
+            true,
+            None,
+        );
+        assert_eq!(fresh.all_items().count(), 1);
+        assert_eq!(fresh.library_info()[0].item_count, 1);
+        let cached3 = MediaIndex::load_from_db(&dir, &sig).unwrap();
+        assert_eq!(cached3.all_items().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

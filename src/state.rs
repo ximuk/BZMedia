@@ -1,6 +1,6 @@
 //! 本地运行时状态：扫描任务历史、播放记录、账号与轻量用户状态。
-//! 持久化到 `[server] data_dir` 下的 JSON 文件，无外部数据库；
-//! 文件写入使用临时文件 + 原子替换，避免进程中断造成半写入。
+//! 持久化到 `[server] data_dir` 下的 SQLite 数据库 bzmedia.db；
+//! 首次启动自动迁移旧版 JSON 文件（保留原文件不删除），WAL + 短事务避免写入阻塞。
 //! 每个账号的媒体库、扫描历史、播放记录、收藏与进度彼此隔离，互不越权访问。
 
 use crate::{
@@ -11,11 +11,11 @@ use crate::{
         PluginState, ScheduledTaskState,
     },
 };
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
-    io::Write,
     path::{Path, PathBuf},
     sync::{Mutex, RwLock},
     time::{SystemTime, UNIX_EPOCH},
@@ -45,7 +45,7 @@ pub fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// 运行期可编辑的媒体库配置，持久化到 [server] data_dir/libraries.json。
+/// 运行期可编辑的媒体库配置，持久化到 [server] data_dir/bzmedia.db。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LibraryConfig {
     pub name: String,
@@ -209,11 +209,139 @@ struct PersistedLibraries {
     libraries: Vec<LibraryConfig>,
 }
 
-/// 所有管理端状态的容器，由 AppState 共享。
+/// SQLite 数据库文件名；旧版 state.json / libraries.json 仅在首次迁移时读取，不删除。
+const DB_FILE: &str = "bzmedia.db";
+/// 打开（或初始化）SQLite 数据库：WAL 模式 + 5 秒忙等待，避免短事务互相阻塞。
+pub(crate) fn open_db(dir: &Path) -> Result<Connection, String> {
+    fs::create_dir_all(dir).map_err(|e| format!("无法创建数据目录 {}: {e}", dir.display()))?;
+    let conn =
+        Connection::open(dir.join(DB_FILE)).map_err(|e| format!("无法打开 SQLite 数据库: {e}"))?;
+    conn.execute_batch(
+        "PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;",
+    )
+    .map_err(|e| format!("无法配置 SQLite: {e}"))?;
+    conn.execute_batch("
+        CREATE TABLE IF NOT EXISTS state_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS state_rows (table_name TEXT NOT NULL, ord INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY (table_name, ord));
+        CREATE TABLE IF NOT EXISTS media_libraries (
+            id TEXT PRIMARY KEY, info_json TEXT NOT NULL, ord INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS media_items (
+            id TEXT PRIMARY KEY, library_id TEXT NOT NULL,
+            item_json TEXT NOT NULL, path TEXT NOT NULL, poster_path TEXT, ord INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_media_items_library ON media_items (library_id, ord);
+    ")
+        .map_err(|e| format!("无法初始化 SQLite 表结构: {e}"))?;
+    Ok(conn)
+}
+
+/// 在一次事务中替换某个实体表的所有行。
+fn write_rows<T: serde::Serialize>(
+    tx: &rusqlite::Transaction<'_>,
+    table_name: &str,
+    items: &[T],
+) -> Result<(), String> {
+    tx.execute(
+        "DELETE FROM state_rows WHERE table_name = ?1",
+        params![table_name],
+    )
+    .map_err(|e| format!("清理 SQLite 数据失败: {e}"))?;
+    let mut stmt = tx
+        .prepare("INSERT INTO state_rows (table_name, ord, payload) VALUES (?1, ?2, ?3)")
+        .map_err(|e| format!("准备 SQLite 写入失败: {e}"))?;
+    for (ord, item) in items.iter().enumerate() {
+        let json = serde_json::to_string(item).map_err(|e| format!("序列化状态失败: {e}"))?;
+        stmt.execute(params![table_name, ord as i64, json])
+            .map_err(|e| format!("写入 SQLite 数据失败: {e}"))?;
+    }
+    Ok(())
+}
+
+/// 读取某个实体表的全部行。
+fn read_rows<T: serde::de::DeserializeOwned>(
+    conn: &Connection,
+    table_name: &str,
+) -> Result<Vec<T>, String> {
+    let mut stmt = conn
+        .prepare("SELECT payload FROM state_rows WHERE table_name = ?1 ORDER BY ord")
+        .map_err(|e| format!("准备 SQLite 读取失败: {e}"))?;
+    let rows = stmt
+        .query_map(params![table_name], |row| row.get::<_, String>(0))
+        .map_err(|e| format!("读取 SQLite 数据失败: {e}"))?;
+    let mut out = Vec::new();
+    for row in rows {
+        let json = row.map_err(|e| format!("读取 SQLite 行失败: {e}"))?;
+        let item = serde_json::from_str(&json).map_err(|e| format!("解析 SQLite 数据失败: {e}"))?;
+        out.push(item);
+    }
+    Ok(out)
+}
+
+/// 读取单个键值（设置 / 通知状态 / 计划任务等对象型状态）。
+fn read_kv<T: serde::de::DeserializeOwned>(
+    conn: &Connection,
+    key: &str,
+) -> Result<Option<T>, String> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT value FROM state_kv WHERE key = ?1",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| format!("读取 SQLite 配置失败: {e}"))?;
+    match raw {
+        Some(json) => Ok(Some(
+            serde_json::from_str(&json).map_err(|e| format!("解析 SQLite 配置失败: {e}"))?,
+        )),
+        None => Ok(None),
+    }
+}
+
+/// 写入单个键值。
+fn write_kv<T: serde::Serialize>(
+    tx: &rusqlite::Transaction<'_>,
+    key: &str,
+    value: &T,
+) -> Result<(), String> {
+    let json = serde_json::to_string(value).map_err(|e| format!("序列化 SQLite 配置失败: {e}"))?;
+    tx.execute(
+        "INSERT OR REPLACE INTO state_kv (key, value) VALUES (?1, ?2)",
+        params![key, json],
+    )
+    .map_err(|e| format!("写入 SQLite 配置失败: {e}"))?;
+    Ok(())
+}
+
+/// 读取旧版 JSON 状态（兼容首次迁移）。
+fn read_legacy_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+    if !path.is_file() {
+        return Ok(None);
+    }
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("无法读取旧数据 {}: {e}", path.display()))?;
+    let data = serde_json::from_str(&text)
+        .map_err(|e| format!("旧数据格式错误 {}: {e}", path.display()))?;
+    Ok(Some(data))
+}
+
+/// 对指定数据目录执行短时数据库操作（供媒体索引缓存共用）。
+pub(crate) fn with_db_at<T>(
+    dir: &Path,
+    f: impl FnOnce(&mut Connection) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut conn = open_db(dir)?;
+    f(&mut conn)
+}
+/// 所有管理端状态的容器，由 AppState 共享；持久化到 [server] data_dir/bzmedia.db。
 pub struct RuntimeState {
-    dir: PathBuf,
     max_scans: usize,
     max_playbacks: usize,
+    /// 共享 SQLite 连接，所有持久化写入都在短事务内完成。
+    db: Mutex<Connection>,
+    /// 索引扫描串行锁：全量扫描与 watcher 增量扫描不会互相覆盖。
+    scan_lock: Mutex<()>,
     scans: RwLock<Vec<ScanTask>>,
     playbacks: RwLock<Vec<PlaybackRecord>>,
     users: RwLock<Vec<LocalUser>>,
@@ -228,17 +356,6 @@ pub struct RuntimeState {
     scheduled_tasks: RwLock<BTreeMap<String, ScheduledTaskState>>,
     revoked_tokens: RwLock<Vec<String>>,
     write_lock: Mutex<()>,
-}
-
-fn write_atomic(path: &Path, json: &str) -> Result<(), String> {
-    let tmp = path.with_extension("json.tmp");
-    let mut f =
-        fs::File::create(&tmp).map_err(|e| format!("无法写入临时文件 {}: {e}", tmp.display()))?;
-    f.write_all(json.as_bytes())
-        .and_then(|_| f.sync_all())
-        .map_err(|e| format!("无法写入文件: {e}"))?;
-    drop(f);
-    fs::rename(&tmp, path).map_err(|e| format!("无法替换文件 {}: {e}", path.display()))
 }
 
 impl RuntimeState {
@@ -258,6 +375,14 @@ impl RuntimeState {
 }
 
 impl RuntimeState {
+    /// 串行化全量扫描与 watcher 增量扫描，避免索引写入互相覆盖。
+    pub(crate) fn with_scan_lock<T>(&self, f: impl FnOnce() -> T) -> T {
+        let _guard = self.scan_lock.lock().unwrap_or_else(|e| e.into_inner());
+        f()
+    }
+}
+
+impl RuntimeState {
     pub fn load(
         dir: &Path,
         auth: &AuthConfig,
@@ -265,27 +390,48 @@ impl RuntimeState {
         max_scans: usize,
         max_playbacks: usize,
     ) -> Result<Self, String> {
-        fs::create_dir_all(dir).map_err(|e| format!("无法创建数据目录 {}: {e}", dir.display()))?;
-        let file = dir.join("state.json");
-        let persisted: Persisted = if file.is_file() {
-            let text = fs::read_to_string(&file)
-                .map_err(|e| format!("无法读取数据文件 {}: {e}", file.display()))?;
-            serde_json::from_str(&text)
-                .map_err(|e| format!("数据文件格式错误 {}: {e}", file.display()))?
+        let conn = open_db(dir)?;
+        let initialized: Option<String> = conn
+            .query_row(
+                "SELECT value FROM state_kv WHERE key = '__initialized'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("读取 SQLite 初始化标记失败: {e}"))?;
+        // 首次启动：若存在旧版 JSON 则迁移到 SQLite（保留原文件不删除）。
+        let (mut persisted, mut libraries) = if initialized.is_some() {
+            let p = Persisted {
+                scans: read_rows(&conn, "scans")?,
+                playbacks: read_rows(&conn, "playbacks")?,
+                users: read_rows(&conn, "users")?,
+                events: read_rows(&conn, "events")?,
+                favorites: read_rows(&conn, "favorites")?,
+                progress: read_rows(&conn, "progress")?,
+                settings: read_kv(&conn, "settings")?.unwrap_or_default(),
+                jobs: read_rows(&conn, "jobs")?,
+                plugins: read_rows(&conn, "plugins")?,
+                notifications: read_kv(&conn, "notifications")?.unwrap_or_default(),
+                scheduled_tasks: read_kv(&conn, "scheduled_tasks")?.unwrap_or_default(),
+                revoked_tokens: read_rows(&conn, "revoked_tokens")?,
+            };
+            let libs = read_rows::<LibraryConfig>(&conn, "libraries")?;
+            (
+                p,
+                if libs.is_empty() {
+                    initial_libraries.to_vec()
+                } else {
+                    libs
+                },
+            )
         } else {
-            Persisted::default()
+            let p = read_legacy_json::<Persisted>(&dir.join("state.json"))?.unwrap_or_default();
+            let libs = read_legacy_json::<PersistedLibraries>(&dir.join("libraries.json"))?
+                .map(|v| v.libraries)
+                .unwrap_or_else(|| initial_libraries.to_vec());
+            (p, libs)
         };
-        let mut users = persisted.users;
-        let libraries_file = dir.join("libraries.json");
-        let mut libraries = if libraries_file.is_file() {
-            let text = fs::read_to_string(&libraries_file)
-                .map_err(|e| format!("无法读取媒体库配置 {}: {e}", libraries_file.display()))?;
-            let parsed: PersistedLibraries = serde_json::from_str(&text)
-                .map_err(|e| format!("媒体库配置格式错误 {}: {e}", libraries_file.display()))?;
-            parsed.libraries
-        } else {
-            initial_libraries.to_vec()
-        };
+        let mut users = std::mem::take(&mut persisted.users);
         for lib in &mut libraries {
             crate::config::normalize_library(lib)?;
         }
@@ -309,9 +455,10 @@ impl RuntimeState {
         let mut jobs = persisted.jobs;
         jobs.truncate(MAX_JOBS);
         let state = Self {
-            dir: dir.to_path_buf(),
             max_scans,
             max_playbacks,
+            db: Mutex::new(conn),
+            scan_lock: Mutex::new(()),
             scans: RwLock::new(scans),
             playbacks: RwLock::new(playbacks),
             users: RwLock::new(users),
@@ -333,6 +480,17 @@ impl RuntimeState {
         };
         state.persist()?;
         state.persist_libraries()?;
+        if initialized.is_none() {
+            let db = state
+                .db
+                .lock()
+                .map_err(|_| "SQLite 连接锁已损坏".to_owned())?;
+            db.execute(
+                "INSERT OR REPLACE INTO state_kv (key, value) VALUES ('__initialized', '1')",
+                [],
+            )
+            .map_err(|e| format!("写入 SQLite 初始化标记失败: {e}"))?;
+        }
         Ok(state)
     }
 
@@ -403,9 +561,27 @@ impl RuntimeState {
                 .map_err(|_| "令牌撤销集合锁已损坏".to_owned())?
                 .clone(),
         };
-        let json =
-            serde_json::to_string_pretty(&data).map_err(|e| format!("无法序列化状态: {e}"))?;
-        write_atomic(&self.dir.join("state.json"), &json)
+        let mut db = self
+            .db
+            .lock()
+            .map_err(|_| "SQLite 连接锁已损坏".to_owned())?;
+        let tx = db
+            .transaction()
+            .map_err(|e| format!("开启 SQLite 事务失败: {e}"))?;
+        write_rows(&tx, "scans", &data.scans)?;
+        write_rows(&tx, "playbacks", &data.playbacks)?;
+        write_rows(&tx, "users", &data.users)?;
+        write_rows(&tx, "events", &data.events)?;
+        write_rows(&tx, "favorites", &data.favorites)?;
+        write_rows(&tx, "progress", &data.progress)?;
+        write_rows(&tx, "jobs", &data.jobs)?;
+        write_rows(&tx, "plugins", &data.plugins)?;
+        write_rows(&tx, "revoked_tokens", &data.revoked_tokens)?;
+        write_kv(&tx, "settings", &data.settings)?;
+        write_kv(&tx, "notifications", &data.notifications)?;
+        write_kv(&tx, "scheduled_tasks", &data.scheduled_tasks)?;
+        tx.commit()
+            .map_err(|e| format!("提交 SQLite 事务失败: {e}"))
     }
 
     fn persist_libraries(&self) -> Result<(), String> {
@@ -418,9 +594,16 @@ impl RuntimeState {
             .read()
             .map_err(|_| "媒体库配置锁已损坏".to_owned())?
             .clone();
-        let json = serde_json::to_string_pretty(&PersistedLibraries { libraries })
-            .map_err(|e| format!("无法序列化媒体库配置: {e}"))?;
-        write_atomic(&self.dir.join("libraries.json"), &json)
+        let mut db = self
+            .db
+            .lock()
+            .map_err(|_| "SQLite 连接锁已损坏".to_owned())?;
+        let tx = db
+            .transaction()
+            .map_err(|e| format!("开启 SQLite 事务失败: {e}"))?;
+        write_rows(&tx, "libraries", &libraries)?;
+        tx.commit()
+            .map_err(|e| format!("提交 SQLite 事务失败: {e}"))
     }
 
     pub fn begin_scan(&self, user_id: &str, libraries: usize) -> (String, u64) {
@@ -1150,5 +1333,101 @@ impl RuntimeState {
             ok,
             message: message.into(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{AuthConfig, LibraryKind};
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let nonce = stable_guid(&format!(
+            "bzmedia-test:{tag}:{}:{}",
+            now_ms(),
+            std::process::id()
+        ));
+        let dir = std::env::temp_dir().join(format!("bzmedia-{tag}-{nonce}"));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn migrates_legacy_json_and_persists_to_sqlite() {
+        let dir = temp_dir("sqlite");
+        let media = dir.join("media");
+        fs::create_dir_all(&media).unwrap();
+        let legacy = Persisted {
+            users: vec![LocalUser {
+                id: "u1".to_owned(),
+                name: "alice".to_owned(),
+                password: "pw".to_owned(),
+                is_administrator: true,
+                is_disabled: false,
+                library_ids: vec![],
+                created_at: 7,
+                token_nonce: "nonce".to_owned(),
+            }],
+            favorites: vec![Favorite {
+                user_id: "u1".to_owned(),
+                item_id: "item-1".to_owned(),
+                created_at: 42,
+            }],
+            settings: RuntimeSettings {
+                server_name: Some("旧服务".to_owned()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        fs::write(
+            dir.join("state.json"),
+            serde_json::to_string(&legacy).unwrap(),
+        )
+        .unwrap();
+        let libs = PersistedLibraries {
+            libraries: vec![LibraryConfig {
+                name: "电影".to_owned(),
+                kind: LibraryKind::Movie,
+                path: media.clone(),
+                paths: vec![media.clone()],
+            }],
+        };
+        fs::write(
+            dir.join("libraries.json"),
+            serde_json::to_string(&libs).unwrap(),
+        )
+        .unwrap();
+        let auth = AuthConfig {
+            username: "admin".to_owned(),
+            password: "pw".to_owned(),
+            api_key: String::new(),
+        };
+
+        let state = RuntimeState::load(&dir, &auth, &[], 10, 10).unwrap();
+        assert!(dir.join(DB_FILE).is_file());
+        // 旧版 JSON 文件保留，不删除。
+        assert!(dir.join("state.json").is_file());
+        assert!(dir.join("libraries.json").is_file());
+        assert_eq!(state.settings().server_name.as_deref(), Some("旧服务"));
+        assert_eq!(state.libraries().unwrap().len(), 1);
+        assert_eq!(state.users().unwrap()[0].name, "alice");
+        assert_eq!(state.favorites("u1").len(), 1);
+
+        state
+            .update_settings(RuntimeSettings {
+                server_name: Some("新服务".to_owned()),
+                ..Default::default()
+            })
+            .unwrap();
+        drop(state);
+        // 删除旧 JSON 后重启，完全由 SQLite 恢复状态。
+        fs::remove_file(dir.join("state.json")).unwrap();
+        fs::remove_file(dir.join("libraries.json")).unwrap();
+        let reloaded = RuntimeState::load(&dir, &auth, &[], 10, 10).unwrap();
+        assert_eq!(reloaded.settings().server_name.as_deref(), Some("新服务"));
+        assert_eq!(reloaded.libraries().unwrap().len(), 1);
+        assert_eq!(reloaded.users().unwrap()[0].name, "alice");
+        assert_eq!(reloaded.favorites("u1").len(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

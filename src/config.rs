@@ -15,6 +15,10 @@ pub struct Config {
     pub auth: AuthConfig,
     #[serde(default)]
     pub metadata: MetadataConfig,
+    #[serde(default)]
+    pub discovery: DiscoveryConfig,
+    #[serde(default)]
+    pub transcode: TranscodeConfig,
     /// 兼容旧配置中的静态媒体库；新部署默认 0 库，运行期库列表持久化在 libraries.json。
     #[serde(default)]
     pub libraries: Vec<LibraryConfig>,
@@ -61,6 +65,8 @@ impl Default for ScanConfig {
     fn default() -> Self {
         Self {
             extensions: default_extensions(),
+            watch: true,
+            watch_debounce_ms: 600,
         }
     }
 }
@@ -69,6 +75,75 @@ impl Default for ScanConfig {
 pub struct ScanConfig {
     #[serde(default = "default_extensions")]
     pub extensions: Vec<String>,
+    /// 实时监听媒体目录并增量更新索引。
+    #[serde(default = "default_watch")]
+    pub watch: bool,
+    /// 文件系统事件合并窗口（毫秒），避免写文件时重复扫描。
+    #[serde(default = "default_watch_debounce_ms")]
+    pub watch_debounce_ms: u64,
+}
+
+fn default_watch() -> bool {
+    true
+}
+
+fn default_watch_debounce_ms() -> u64 {
+    600
+}
+
+/// Emby 兼容 UDP 7359 局域网发现配置。
+#[derive(Debug, Clone, Deserialize)]
+pub struct DiscoveryConfig {
+    #[serde(default = "default_discovery_enabled")]
+    pub enabled: bool,
+    #[serde(default = "default_discovery_port")]
+    pub port: u16,
+}
+
+impl Default for DiscoveryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_discovery_enabled(),
+            port: default_discovery_port(),
+        }
+    }
+}
+
+fn default_discovery_enabled() -> bool {
+    true
+}
+
+fn default_discovery_port() -> u16 {
+    7359
+}
+
+/// 可选 ffmpeg 基础转码配置（未安装 ffmpeg 时自动回退直连）。
+#[derive(Debug, Clone, Deserialize)]
+pub struct TranscodeConfig {
+    #[serde(default = "default_transcode_enabled")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub ffmpeg_path: String,
+    #[serde(default = "default_transcode_max_sessions")]
+    pub max_sessions: usize,
+}
+
+impl Default for TranscodeConfig {
+    fn default() -> Self {
+        Self {
+            enabled: default_transcode_enabled(),
+            ffmpeg_path: String::new(),
+            max_sessions: default_transcode_max_sessions(),
+        }
+    }
+}
+
+fn default_transcode_enabled() -> bool {
+    true
+}
+
+fn default_transcode_max_sessions() -> usize {
+    2
 }
 
 /// 默认管理员凭据；运行期账号列表由 state.rs 持久化并同步回此处。
@@ -264,6 +339,9 @@ impl Config {
         }
 
         apply_env_overrides(&mut config)?;
+        if config.transcode.max_sessions == 0 || config.transcode.max_sessions > 8 {
+            return Err("[transcode] max_sessions 必须为 1..=8 的整数".to_owned());
+        }
         if config.metadata.tmdb.enabled && config.metadata.tmdb.api_key.trim().is_empty() {
             return Err(
                 "[metadata.tmdb] 已启用但需要 api_key（或环境变量 BZMEDIA_METADATA_TMDB_API_KEY）"
@@ -330,6 +408,24 @@ fn apply_env_overrides(config: &mut Config) -> Result<(), String> {
         .filter(|v| !v.trim().is_empty())
     {
         config.metadata.tmdb.language = v.trim().to_owned();
+    }
+    if let Some(v) = env::var("BZMEDIA_SCAN_WATCH")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        config.scan.watch = parse_bool(&v, "BZMEDIA_SCAN_WATCH")?;
+    }
+    if let Some(v) = env::var("BZMEDIA_DISCOVERY_ENABLED")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        config.discovery.enabled = parse_bool(&v, "BZMEDIA_DISCOVERY_ENABLED")?;
+    }
+    if let Some(v) = env::var("BZMEDIA_TRANSCODE_ENABLED")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    {
+        config.transcode.enabled = parse_bool(&v, "BZMEDIA_TRANSCODE_ENABLED")?;
     }
     Ok(())
 }

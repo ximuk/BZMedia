@@ -8,6 +8,7 @@ pub mod health;
 pub mod notifications;
 pub mod playback;
 pub mod plugins;
+pub mod transcode;
 
 use crate::{
     media::model::{ItemKind, LibraryInfo, MediaItem},
@@ -220,6 +221,7 @@ pub fn library_path(
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
+        .merge(transcode::routes())
         .route("/api/v1/auth/login", post(auth::login))
         .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/auth/me", get(auth::me))

@@ -58,6 +58,10 @@ async fn main() {
         config.scan.extensions = extensions;
     }
     let libraries = runtime.libraries().unwrap_or_default();
+    let transcode = Arc::new(service::transcode::TranscodeManager::new(
+        &config.transcode,
+        &config.server.data_dir,
+    ));
     let host = plugin::host::PluginHost::new(config.server.data_dir.clone(), runtime.clone()).await;
     let state = Arc::new(server::AppState {
         config,
@@ -65,6 +69,8 @@ async fn main() {
         runtime,
         host,
         cancel_flag: Arc::new(AtomicBool::new(false)),
+        bus: server::ws::channel(),
+        transcode,
     });
     let metadata = state.metadata_service();
     println!("元数据来源：{}", metadata.providers().join(", "));
@@ -78,6 +84,8 @@ async fn main() {
     );
 
     crate::service::scheduler::start(state.clone());
+    crate::service::watcher::start(state.clone());
+    tokio::spawn(server::discovery::serve(state.clone()));
     if let Err(err) = axum::serve(listener, server::router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await

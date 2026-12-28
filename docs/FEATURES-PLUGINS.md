@@ -24,7 +24,7 @@
 ### 2.3 商店与持久化
 - 商店来源 `GET/PUT /api/v1/admin/plugin-store`：`{url, enabled}`，默认为空（仅本地目录安装）；可指向本地 `plugins/index.json` 或 HTTPS `index.json`，条目含 `{id,name,description,version,category,type,author,downloadUrl?,localPath?,sha256?}`。
 - 安装来源：`POST /api/v1/admin/plugins/install` 接受 `{path?}`（本地插件目录或单文件 + 同名 `.manifest.json`）或 `{id?, url?}`（从商店条目下载单文件/复制本地目录）；校验 id 合法性（小写字母数字与 `-_.`）、SHA-256（若提供）、manifest 必填字段与 apiVersion，复制到 `data/plugins/<id>/`。
-- `data/state.json` 新增 `plugins: Vec<PluginState>`：`{id,version,enabled,config,installedAt,lastHealth,lastError,source}`；启停、配置、安装、卸载均写 `ActivityEvent` 审计。
+- 插件状态 `plugins: Vec<PluginState>` 持久化到 `data/bzmedia.db` 的 `state_rows` 表：`{id,version,enabled,config,installedAt,lastHealth,lastError,source}`；启停、配置、安装、卸载均写 `ActivityEvent` 审计。
 - 示例插件随仓库提供：`examples/plugins/webhook-notify/`（Python 3 单文件 + manifest.json，实现 `plugin.hello/health/shutdown/notification.send`），以及无需外部运行时的内置 `builtin.webhook` 通知器。
 
 ### 2.4 与核心流程集成

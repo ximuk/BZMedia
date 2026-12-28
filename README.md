@@ -6,22 +6,23 @@
 
 ## 项目定位
 
-- **轻量**：单二进制后端 + 静态前端产物，无外部数据库、无转码进程；仅 7 个 Rust 依赖（其中 `ureq` 仅用于可选的 TMDB 在线刮削），插件以独立子进程通讯，不增加 Rust 依赖。
+- **轻量**：单二进制后端 + 静态前端产物；采用嵌入式 SQLite（无独立数据库服务），转码为可选外部 ffmpeg 软件进程（未安装时自动回退原文件直连）。仅 10 个 Rust 依赖（其中 `ureq` 仅用于可选的 TMDB 在线刮削），插件以独立子进程通讯，不增加 Rust 依赖。
 - **可维护**：`domain` / `service` / `api` 分层，业务规则唯一实现；`api/v1` 与 `api/emby` 只做适配与 DTO 映射。
 - **可对接**：ID 为稳定 GUID，兼容常见 Emby 客户端的浏览与直连播放，同时提供 camelCase 的 `/api/v1` 接口供自有前端使用。
 
-**明确不做**：视频转码、字幕与音乐库、LiveTV / DLNA / Sync、WebSocket、数据库迁移与双数据库后端。元数据支持本地 `.nfo` / `.meta.json`（默认启用、零额外依赖）与可选 TMDB 在线刮削（默认关闭）。
-这些功能会显著增加复杂度，与「个人轻量点播」的定位冲突；架构上保留了按需扩展的空间。
+**明确不做**：GPU 硬件转码、音乐库、LiveTV / DLNA / Sync、弹幕、集群与独立数据库服务。元数据支持本地 `.nfo` / `.meta.json`（默认启用、零额外依赖）与可选 TMDB 在线刮削（默认关闭）。基础转码仅提供软件 Remux / 音频兼容 / H.264 三档 HLS，用于无法直接播放原文件的客户端；核心体验仍是原文件直连。
 
 ## 功能范围
 
-- 启动时扫描媒体目录并建立内存索引；可通过管理接口手动重扫，并记录扫描任务与作业历史。
+- 启动时扫描媒体目录并建立内存索引，索引与运行状态持久化于嵌入式 SQLite（`data/bzmedia.db`）；`notify` 实时监听媒体目录并按防抖窗口增量更新索引，同时支持管理接口手动重扫与扫描任务/作业历史。
+- Emby 兼容 UDP 7359 局域网自动发现；提供 `/api/v1/ws` 与 `/embywebsocket` WebSocket 事件推送（令牌鉴权、30 秒心跳）。
+- 外挂字幕（`.srt` / `.vtt` / `.ass` / `.ssa`）列表与轨道播放；可选 ffmpeg 基础软件转码（Remux / 音频兼容 / H.264 兼容，HLS 输出、会话上限与空闲回收），未安装 ffmpeg 时自动降级为原文件直连。
 - 按 `SxxExx`、发行年份和常见画质标签解析文件名，自动生成标题、季集号与年份；自动识别同目录 `poster.jpg/png/webp` 或同名封面图。
 - 原文件直连播放，支持 HTTP `Range` 字节范围请求（206 / 416），浏览器可拖动进度。
-- 四类媒体库（电影 / 剧集 / 混合 / 家庭视频）与单库多根路径；全新安装默认 0 个媒体库，管理员可在管理端新增、编辑、删除本地目录并浏览服务器目录，配置持久化于 `data/libraries.json`，增删改同步重建索引与账号授权。
+- 四类媒体库（电影 / 剧集 / 混合 / 家庭视频）与单库多根路径；全新安装默认 0 个媒体库，管理员可在管理端新增、编辑、删除本地目录并浏览服务器目录，配置持久化于 `data/bzmedia.db`（SQLite），增删改同步重建索引与账号授权。
 - 账号本地增删改，按账号分配可见媒体库；视图、条目、封面、流、播放上报均按当前账号校验，跨账号或跨库返回 403。扫描历史与播放记录按账号隔离，上限 `max_scan_history=200`、`max_playback_history=1000` 可配置（1–10000）。
 - 元数据按 `MetadataProvider` 抽象接入：本地 `.nfo` / `.meta.json` 与同目录封面默认启用，TMDB 在线刮削可选开启并缓存于 `data_dir/metadata-cache`；扫描或管理端「立即刮削」时写入标题、年份、季集、简介与海报，可在「系统设置」运行期开关。
-- 收藏、继续观看、观看历史、相似推荐、虚拟合集；收藏与播放进度持久化于 `data/state.json`。
+- 收藏、继续观看、观看历史、相似推荐、虚拟合集；收藏与播放进度统一持久化于 SQLite（首次启动自动迁移旧 `data/state.json` 与 `data/libraries.json`）。
 - 管理控制台：运行时长、CPU / 内存 / 磁盘占用、健康诊断、活动与审计记录、作业状态、可启停与调周期的计划任务、媒体库与用户管理、服务器设置。
 - 插件与通知：进程外 JSON 行 RPC 插件（`metadata` / `notification` 两类扩展点），支持本地目录或商店 `index.json` 安装、启停、配置、健康检查与日志；内置 Webhook 通知提供器与示例 Python 插件，管理端可配置通知目标、测试投递、轮换密语、查看投递记录与重试。
 - 账号安全：修改密码后旧 AccessToken 立即失效，登录令牌带持久化随机因子，避免密码改回原值时旧令牌复活。
@@ -31,7 +32,7 @@
 
 ```text
 BZMedia/
-├── Cargo.toml                 # Rust 依赖与包信息（7 个依赖）
+├── Cargo.toml                 # Rust 依赖与包信息（10 个依赖）
 ├── config.example.toml        # 配置模板（复制为 config.toml 后修改）
 ├── src/
 │   ├── main.rs                # 启动、扫描、监听与优雅退出
@@ -39,22 +40,24 @@ BZMedia/
 │   ├── error.rs               # 统一结构化错误 {error:{code,message,requestId}}
 │   ├── id.rs                  # 稳定 GUID 生成
 │   ├── metrics.rs             # CPU / 内存 / 磁盘采样（零新增依赖）
-│   ├── state.rs               # 媒体库、账号、扫描/播放历史、收藏、进度、活动、作业与通知状态持久化
+│   ├── state.rs               # SQLite 持久化（媒体库、账号、索引、扫描/播放历史、收藏、进度、活动、作业与通知）
 │   ├── media/                 # 内存索引、扫描、文件名解析
 │   │   ├── mod.rs / model.rs / naming.rs
 │   ├── metadata/              # 元数据提供者抽象、本地 .nfo/.meta.json 与可选 TMDB
 │   │   ├── mod.rs / local.rs / tmdb.rs
-│   ├── service/               # 领域服务：access / catalog / library / playback / system / scheduler
-│   │   ├── mod.rs / access.rs / catalog.rs / library.rs / playback.rs / system.rs / scheduler.rs
+│   ├── service/               # 领域服务：access / catalog / library / playback / system / scheduler / watcher / transcode
+│   │   ├── mod.rs / access.rs / catalog.rs / library.rs / playback.rs / system.rs / scheduler.rs / watcher.rs / transcode.rs
 │   ├── plugin/                # 插件宿主：清单、存储、子进程 RPC、通知投递
 │   │   ├── manifest.rs / store.rs / rpc.rs / host.rs / builtin.rs
 │   └── server/                # 路由与适配层
 │       ├── mod.rs             # 路由装配与应用状态
+│       ├── discovery.rs       # Emby UDP 7359 局域网发现
+│       ├── ws.rs              # WebSocket 事件总线与 /api/v1/ws、/embywebsocket
 │       ├── stream.rs          # 文件直连、Range 解析与 MIME 映射
 │       ├── ui.rs              # React 静态产物托管（/ 与 /admin）
 │       ├── v1/                # camelCase 自有接口（React 前端使用）
 │       │   ├── mod.rs / auth.rs / catalog.rs / health.rs / playback.rs / admin.rs
-│       │   ├── plugins.rs / notifications.rs
+│       │   ├── plugins.rs / notifications.rs / transcode.rs
 │       └── emby/mod.rs        # BZMedia API 兼容层（/ 与 /emby）
 ├── examples/plugins/webhook-notify/  # 零第三方依赖 Python 通知插件示例
 ├── docs/FEATURES-PLUGINS.md   # 插件协议、通知与计划任务契约
@@ -99,22 +102,25 @@ cargo build --release
 | `[server]` | `host` / `port` | 监听地址与端口 | `127.0.0.1` / `8080` |
 | `[server]` | `web_dir` | React 前端静态产物目录 | `web/dist` |
 | `[server]` | `admin_dir` | 预留管理端目录；若不存在 `index.html` 则回退 `web_dir` | `admin/dist` |
-| `[server]` | `data_dir` | 媒体库配置、扫描历史、播放记录、账号、收藏、插件与通知状态持久化目录 | `data` |
+| `[server]` | `data_dir` | SQLite 数据库（`bzmedia.db`，含媒体库配置、索引、扫描历史、播放记录、账号、收藏、转码会话与插件状态）及缓存、插件目录的持久化目录 | `data` |
 | `[server]` | `max_scan_history` | 每个账号最多保留的扫描任务历史条数（1–10000） | `200` |
 | `[server]` | `max_playback_history` | 每个账号最多保留的播放记录条数（1–10000） | `1000` |
 | `[auth]` | `username` / `password` | 初始管理员凭据；密码为空表示仅凭用户名登录 | `admin` / 空 |
 | `[auth]` | `api_key` | 可选静态 API Key；留空时只接受登录下发的 AccessToken | 空 |
 | `[[libraries]]` | `name` / `kind` / `path` / `paths` | 可选，旧配置兼容/首次初始化种子 | 默认 0 个库 |
 | `[scan]` | `extensions` | 允许扫描的视频扩展名（含 `.strm` 指针文件；管理端「系统设置」可覆盖） | `mp4/mkv/webm/avi/mov/m4v/ts/strm` |
+| `[scan]` | `watch` / `watch_debounce_ms` | 媒体目录实时增量监听与事件合并窗口（毫秒） | `true` / `600` |
+| `[discovery]` | `enabled` / `port` | Emby 兼容 UDP 7359 局域网自动发现 | `true` / `7359` |
+| `[transcode]` | `enabled` / `ffmpeg_path` / `max_sessions` | 可选 ffmpeg 软件转码；`ffmpeg_path` 留空自动探测，同时 HLS 会话上限 1–8 | `true` / 空 / `2` |
 | `[metadata]` | `local_nfo` | 启用本地 `.nfo` / `.meta.json` 元数据与封面识别（运行期可切换） | `true` |
-| `[metadata.tmdb]` | `enabled` / `api_key` | 启用 TMDB 在线刮削；开启时必须提供 `api_key`，否则启动报错；也可在管理端「服务器设置」页面填写密钥（保存于 `data/state.json`，不回传前端） | `false` / 空 |
+| `[metadata.tmdb]` | `enabled` / `api_key` | 启用 TMDB 在线刮削；开启时必须提供 `api_key`，否则启动报错；也可在管理端「服务器设置」页面填写密钥（保存于 `data/bzmedia.db`，不回传前端） | `false` / 空 |
 | `[metadata.tmdb]` | `language` / `cache_days` | TMDB 检索语言与搜索结果缓存天数（`force` 刮削跳过缓存） | `zh-CN` / `30` |
 
-也支持通过环境变量覆盖配置（优先级高于 `config.toml`）：`BZMEDIA_CONFIG`（指定配置文件路径）、`BZMEDIA_SERVER_HOST`、`BZMEDIA_SERVER_PORT`、`BZMEDIA_SERVER_DATA_DIR`、`BZMEDIA_AUTH_USERNAME`、`BZMEDIA_AUTH_PASSWORD`、`BZMEDIA_METADATA_LOCAL_NFO`、`BZMEDIA_METADATA_TMDB_ENABLED`、`BZMEDIA_METADATA_TMDB_API_KEY`、`BZMEDIA_METADATA_TMDB_LANGUAGE`；布尔变量接受 `true/false/1/0/yes/no/on/off`，非法值会拒绝启动。
+也支持通过环境变量覆盖配置（优先级高于 `config.toml`）：`BZMEDIA_CONFIG`（指定配置文件路径）、`BZMEDIA_SERVER_HOST`、`BZMEDIA_SERVER_PORT`、`BZMEDIA_SERVER_DATA_DIR`、`BZMEDIA_AUTH_USERNAME`、`BZMEDIA_AUTH_PASSWORD`、`BZMEDIA_METADATA_LOCAL_NFO`、`BZMEDIA_METADATA_TMDB_ENABLED`、`BZMEDIA_METADATA_TMDB_API_KEY`、`BZMEDIA_METADATA_TMDB_LANGUAGE`、`BZMEDIA_SCAN_WATCH`、`BZMEDIA_DISCOVERY_ENABLED`、`BZMEDIA_TRANSCODE_ENABLED`；布尔变量接受 `true/false/1/0/yes/no/on/off`，非法值会拒绝启动。
 
 局域网使用时请将 `host` 改为 `0.0.0.0` 并设置非空 `password` 或 `api_key`。
 服务面向可信家庭网络，不提供 TLS；账号间媒体库与历史记录相互隔离，但不提供角色体系，不建议直接暴露到公网。
-`/admin` 与观影端共用同一 React 应用与同一套 `/api/v1` 接口；`data/state.json` 与 `data/libraries.json` 使用临时文件 + 原子替换写入，新增的活动、收藏、进度与作业字段均带默认值，兼容旧数据文件。
+`/admin` 与观影端共用同一 React 应用与同一套 `/api/v1` 接口；运行状态与媒体索引持久化于 `data/bzmedia.db`（SQLite WAL 模式，迁移旧 `data/state.json` 与 `data/libraries.json`，保留原文件不删除）。
 首次启动的 `[auth]` 管理员拥有全部媒体库；之后在管理端为每个账号分配可见库。静态 `api_key` 视为首个启用管理员的访问凭据。
 
 ## API 概览
@@ -130,6 +136,8 @@ cargo build --release
 - 管理（仅管理员）：`/admin/dashboard`、`/admin/health`、`/admin/activity`、`/admin/audit`、`/admin/jobs`、`/admin/scheduled-tasks`（`GET`、单任务 `GET|PUT`）、`/admin/tasks/scan`、`/admin/settings`、`/admin/users`、`/admin/libraries`、`/admin/directory-browse`、`POST /admin/metadata/scrape`（`{libraryId?, force, targetIds?}`）、`PATCH /me/password`
 - 插件：`GET /admin/plugins`、`/installed`、`/notification-providers`、`/check-updates`、`/plugin-store`、`POST /admin/plugins/install`、`DELETE|PATCH /admin/plugins/{id}`、`PUT|GET /admin/plugins/{id}/config|enabled|logs|icon`、`POST /admin/plugins/{id}/check-health`
 - 通知：`GET|POST /admin/notifications/destinations`、`PATCH|DELETE /admin/notifications/destinations/{id}`、`POST .../test`、`POST .../rotate-secret`、`GET .../deliveries`、`POST .../deliveries/{id}/retry`
+- 字幕与转码：`GET /items/{itemId}/subtitles`、`/subtitles/{index}`、`GET /transcode/status`、`POST /items/{itemId}/transcode`、`GET /transcode/{session}/{file}`、`DELETE /transcode/{session}`
+- 实时事件：`GET /ws`（需 `?api_key=`，推送 `connected`、扫描与播放等事件；兼容层 `/embywebsocket`）
 - 公开探针：`GET /health`（`{status, service, version, items, uptimeMs}`）
 
 ### 兼容层（PascalCase，`/emby` 与根路径双挂载）
@@ -152,7 +160,7 @@ cargo build --release
 | PUT / DELETE | `/Library/Libraries/{Id}` | 编辑/删除媒体库目录 |
 | GET | `/System/Dashboard`、`/System/DirectoryBrowse`、`/System/Scans`、`/System/PlaybackHistory` | 管理仪表盘、目录浏览与历史查询 |
 
-浏览器 `<video>` / `<img>` 无法附加自定义请求头，因此流与封面使用同样支持的 `api_key` 查询参数。
+浏览器 `<video>` / `<img>` / WebSocket 无法附加自定义请求头，因此流、封面、字幕、HLS 分片与 WebSocket 使用同样支持的 `api_key` 查询参数。
 所有 ID 均为稳定哈希生成的 GUID，重启后保持不变；JSON 响应不暴露宿主机文件路径。扫描不跟随符号链接；只接受由索引映射出的路径，不接收用户传入的文件路径。
 媒体库 `kind` 支持 `movie` / `tv` / `mixed` / `homevideo`，`paths` 为根目录数组（兼容旧单路径 `path`）；`mixed` 与 `tv` 均按 `SxxExx` 解析剧集条目。目录浏览只读且仅管理员可用。
 
@@ -169,7 +177,7 @@ cargo build --release
 ## Web 前端
 
 单一 React + TypeScript + Vite 应用 `web/`：`src/design/` 复用 `design-c` 的全局与各屏 CSS，并由 `lux-layout.css` 覆盖页面布局对齐 Lux；组件使用同源 DOM 结构与 `MarkIcon` / `OrnamentIcon` 品牌路径，仅注入真实数据、登录态与交互。顶栏为左品牌 Logo、中五项导航（首页 / 媒体库 / 收藏 / 历史 / 搜索）、右「账号设置」；管理端为左侧竖排菜单 + 主区状态行与统计。路由采用 hash（`/ #/library #/favorites #/history #/search #/item/:id #/watch/:id #/admin`），所有视图静态引入。
-视觉令牌沿用 `design-c` 的 `html[data-theme=plain|star|night]` 语义，默认 `plain`；界面不提供主题切换入口。
+视觉令牌沿用 `design-c` 的 `html[data-theme=plain|star|night]` 语义，默认 `plain`；界面不提供主题切换入口。播放弹层会按需加载外挂字幕轨道，并在检测到 ffmpeg 时提供「兼容播放」（HLS，基于 `hls.js`），关闭或切换回直连时自动释放转码会话。
 
 ## 品牌与视觉资产
 
@@ -186,7 +194,7 @@ cargo build --release
 
 ### 扫描规则
 
-- 启动时按当前媒体库列表递归扫描并建立内存索引；新增/修改/删除媒体库或手动重扫时重建索引。
+- 启动时按当前媒体库列表递归扫描并建立内存索引（同时持久化到 SQLite，重启可直接复用）；`notify` 实时监听库目录并按 `[scan].watch_debounce_ms` 合并事件，增量更新受影响条目；新增/修改/删除媒体库或手动重扫时重建索引。
 - 仅收录 `[scan].extensions` 允许的扩展名（管理端「系统设置」可覆盖），跳过点开头文件与目录，不跟随符号链接以避免循环。
 - 按 `SxxExx`（剧集/混合库）、1900–2099 年份与常见画质标签解析文件名；标题为空时回退上级目录名；条目 ID 由媒体库与相对路径稳定哈希生成，重启不变。
 - 剧集库会向上查找剧集目录，从目录名提取剧名、年份与 `{tmdb-123456}` 形式的 TMDB ID，并清洗中文集数、画质与编码噪声；季集条目同步输出 `seriesName`、`productionYear` 与 `tmdbId`。
@@ -205,7 +213,7 @@ cargo build --release
 元数据提供者按 `MetadataProvider` trait 抽象，扫描时按「本地优先、命中即止」顺序调用，结果写入条目的 `overview` / `metadataSource` 与海报字段：
 
 - **本地（默认启用）**：依次查找 `<视频名>.meta.json`、`<视频名>.nfo`、`movie.nfo` / `tvshow.nfo`；支持大小写不敏感的 XML 标签与 CDATA，可指定 `title` / `series_name` / `year` / `season` / `episode` / `overview` / `poster`，海报只接受同目录本地图片，不读取远程或越界路径。无需任何网络或额外依赖。
-- **TMDB（默认关闭）**：在 `config.toml` 配置 `[metadata.tmdb]`、设置 `BZMEDIA_METADATA_TMDB_API_KEY` 环境变量，或直接在管理端「服务器设置 → 元数据刮削」粘贴 API Key 并点击「保存密钥」（密钥仅保存在本机 `data_dir/state.json`，不会回传前端）；开启后按标题与年份检索电影或剧集，剧集另取对应季集信息。海报与搜索结果缓存于 `data_dir/metadata-cache`，默认缓存 30 天；网络异常时降级跳过，不影响扫描与播放。
+- **TMDB（默认关闭）**：在 `config.toml` 配置 `[metadata.tmdb]`、设置 `BZMEDIA_METADATA_TMDB_API_KEY` 环境变量，或直接在管理端「服务器设置 → 元数据刮削」粘贴 API Key 并点击「保存密钥」（密钥仅保存在本机 `data_dir/bzmedia.db`，不会回传前端）；开启后按标题与年份检索电影或剧集，剧集另取对应季集信息。海报与搜索结果缓存于 `data_dir/metadata-cache`，默认缓存 30 天；网络异常时降级跳过，不影响扫描与播放。
 - **运行期开关与手动刮削**：管理端「服务器设置」可切换 `metadataLocalNfo` / `metadataTmdbEnabled`（开启 TMDB 需已配置 `api_key`），点击「立即刮削元数据」调用 `POST /api/v1/admin/metadata/scrape`（可选 `libraryId` 与 `force: true` 强制忽略缓存）并记录作业历史。
 
 ### 技术信息侧车与首页聚合

@@ -6,3 +6,5 @@ pub mod library;
 pub mod playback;
 pub mod scheduler;
 pub mod system;
+pub mod transcode;
+pub mod watcher;
