@@ -1,5 +1,8 @@
 use crate::{
     error::AppError,
+    plugin::state::{
+        ScheduledTaskState, TASK_METADATA_REFRESH, TASK_PERIODIC_SCAN, TASK_STARTUP_SCAN,
+    },
     server::{v1, AppState},
     service::{
         access::{ensure_admin, Auth},
@@ -13,7 +16,7 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{atomic::Ordering, Arc};
 
 fn activity_item(
     scans: &[ScanTask],
@@ -174,6 +177,13 @@ pub async fn cancel_job(
     Path(job_id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
     ensure_admin(&auth)?;
+    let running = state
+        .runtime
+        .job(&job_id)
+        .is_some_and(|job| job.status == "running");
+    if running {
+        state.cancel_flag.store(true, Ordering::SeqCst);
+    }
     let job = state
         .runtime
         .cancel_job(&job_id)
@@ -183,15 +193,89 @@ pub async fn cancel_job(
     ))
 }
 
-pub async fn scheduled_tasks(auth: Auth) -> Result<Json<Value>, AppError> {
+fn scheduled_task_dto(id: &str, task: &ScheduledTaskState) -> Value {
+    let (name, schedule) = match id {
+        TASK_STARTUP_SCAN => ("启动时扫描媒体库", "startup"),
+        TASK_PERIODIC_SCAN => ("周期性全量扫描", "periodic"),
+        TASK_METADATA_REFRESH => ("周期性元数据刷新", "metadata-refresh"),
+        _ => ("计划任务", "custom"),
+    };
+    json!({
+        "id": id,
+        "name": name,
+        "enabled": task.enabled,
+        "intervalMinutes": task.interval_minutes,
+        "schedule": schedule,
+    })
+}
+
+pub async fn scheduled_tasks(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<Value>, AppError> {
     ensure_admin(&auth)?;
-    Ok(Json(json!({
-        "items": [
-            { "id": "startup-scan", "name": "启动时扫描媒体库", "enabled": true, "schedule": "startup" },
-            { "id": "manual-scan", "name": "手动扫描媒体库", "enabled": true, "schedule": "manual" },
-        ],
-        "total": 2,
-    })))
+    let items: Vec<Value> = state
+        .runtime
+        .scheduled_tasks()
+        .iter()
+        .map(|(id, task)| scheduled_task_dto(id, task))
+        .collect();
+    let total = items.len();
+    Ok(Json(json!({ "items": items, "total": total })))
+}
+
+pub async fn scheduled_task(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+) -> Result<Json<Value>, AppError> {
+    ensure_admin(&auth)?;
+    let task = state
+        .runtime
+        .scheduled_tasks()
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| AppError::NotFound("计划任务不存在".to_owned()))?;
+    Ok(Json(scheduled_task_dto(&id, &task)))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ScheduledTaskBody {
+    #[serde(default, alias = "enabled")]
+    pub enabled: Option<bool>,
+    #[serde(default, alias = "intervalMinutes")]
+    pub interval_minutes: Option<u64>,
+}
+
+/// 更新计划任务启用状态与周期，持久化到 state.json 并由调度器动态生效。
+pub async fn update_scheduled_task(
+    auth: Auth,
+    State(state): State<Arc<AppState>>,
+    Path(id): Path<String>,
+    Json(body): Json<ScheduledTaskBody>,
+) -> Result<Json<Value>, AppError> {
+    ensure_admin(&auth)?;
+    let known = [TASK_STARTUP_SCAN, TASK_PERIODIC_SCAN, TASK_METADATA_REFRESH];
+    if !known.contains(&id.as_str()) {
+        return Err(AppError::NotFound("计划任务不存在".to_owned()));
+    }
+    let interval = body.interval_minutes.map(|minutes| {
+        if id == TASK_STARTUP_SCAN {
+            minutes
+        } else if minutes < 5 {
+            5
+        } else {
+            minutes
+        }
+    });
+    let task = state
+        .runtime
+        .update_scheduled_task(&id, body.enabled, interval)
+        .map_err(AppError::BadRequest)?;
+    let dto = scheduled_task_dto(&id, &task);
+    let mut value = dto.as_object().cloned().unwrap_or_default();
+    value.insert("task".to_owned(), dto);
+    Ok(Json(Value::Object(value)))
 }
 
 pub async fn trigger_scan(
@@ -199,6 +283,7 @@ pub async fn trigger_scan(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Value>, AppError> {
     ensure_admin(&auth)?;
+    state.begin_cancellable();
     let libraries = state.runtime.libraries().map_err(AppError::Internal)?;
     let job = state.runtime.create_job(
         "scan",
@@ -218,6 +303,14 @@ pub async fn trigger_scan(
         }
         Err(e) => {
             state.runtime.finish_job(&job.id, 0, "failed", &e.message());
+            state.emit(
+                "JOB_FAILED",
+                json!({"jobId": job.id, "message": e.message()}),
+            );
+            state.emit(
+                "SCAN_FAILED",
+                json!({"jobId": job.id, "message": e.message()}),
+            );
             Err(e)
         }
     }
@@ -256,12 +349,17 @@ pub async fn get_settings(
     let effective = state.scan_config();
     let tmdb_enabled = effective.metadata.tmdb.enabled;
     let tmdb_configured = !effective.metadata.tmdb.api_key.trim().is_empty();
-    let mut providers = Vec::new();
+    let mut providers: Vec<String> = Vec::new();
     if local_nfo {
-        providers.push("local");
+        providers.push("local".to_owned());
     }
     if tmdb_enabled && tmdb_configured {
-        providers.push("tmdb");
+        providers.push("tmdb".to_owned());
+    }
+    for provider in state.metadata_service().providers() {
+        if !providers.iter().any(|p| p == &provider) {
+            providers.push(provider.clone());
+        }
     }
     Ok(Json(json!({
         "serverName": settings.server_name.unwrap_or_else(|| "BZMedia".to_owned()),
@@ -315,6 +413,8 @@ pub struct ScrapeBody {
     pub library_id: Option<String>,
     #[serde(default)]
     pub force: bool,
+    #[serde(default, alias = "targetIds")]
+    pub target_ids: Option<Vec<String>>,
 }
 
 /// 手动触发元数据刮削；复用扫描链路并重炒内存索引。
@@ -324,8 +424,9 @@ pub async fn scrape_metadata(
     Json(body): Json<ScrapeBody>,
 ) -> Result<Json<Value>, AppError> {
     ensure_admin(&auth)?;
+    state.begin_cancellable();
     let libraries = state.runtime.libraries().map_err(AppError::Internal)?;
-    let target_ids = match body.library_id.as_deref() {
+    let library_targets = match body.library_id.as_deref() {
         Some(id) => {
             if !libraries
                 .iter()
@@ -337,22 +438,36 @@ pub async fn scrape_metadata(
         }
         None => libraries.iter().map(crate::media::library_id).collect(),
     };
+    let mut target_ids = library_targets.clone();
+    if let Some(explicit) = body.target_ids.as_ref() {
+        target_ids.extend(explicit.iter().cloned());
+    }
+    target_ids.sort();
+    target_ids.dedup();
     let job = state
         .runtime
         .create_job("metadata-scrape", target_ids, libraries.len());
-    let config = state.scan_config();
-    let mut providers = Vec::new();
-    if config.metadata.local_nfo {
-        providers.push("local");
-    }
-    if config.metadata.tmdb.enabled && !config.metadata.tmdb.api_key.trim().is_empty() {
-        providers.push("tmdb");
-    }
-    match libsvc::refresh_index_with(&state, body.force) {
+    let providers = state.metadata_service().providers();
+    let item_targets: Vec<String> = body
+        .target_ids
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|id| !library_targets.contains(id))
+        .collect();
+    let result = if item_targets.is_empty() {
+        libsvc::refresh_index_with_cancel(&state, body.force, Some(&state.cancel_flag))
+    } else {
+        libsvc::scrape_targets(&state, &item_targets, body.force)
+    };
+    match result {
         Ok((items, metadata_items)) => {
             state
                 .runtime
                 .finish_job(&job.id, metadata_items, "completed", "元数据刮削完成");
+            state.emit(
+                "METADATA_UPDATED",
+                json!({"jobId": job.id, "items": items, "metadataItems": metadata_items}),
+            );
             Ok(Json(json!({
                 "ok": true,
                 "items": items,
@@ -365,6 +480,10 @@ pub async fn scrape_metadata(
             state
                 .runtime
                 .finish_job(&job.id, 0, "failed", &err.message());
+            state.emit(
+                "JOB_FAILED",
+                json!({"jobId": job.id, "message": err.message()}),
+            );
             Err(err)
         }
     }
@@ -519,6 +638,7 @@ pub async fn list_libraries(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<Value>, AppError> {
     ensure_admin(&auth)?;
+    state.begin_cancellable();
     let libraries = state.runtime.libraries().map_err(AppError::Internal)?;
     let index = state
         .index
@@ -591,6 +711,14 @@ pub async fn scan_library(
         }
         Err(e) => {
             state.runtime.finish_job(&job.id, 0, "failed", &e.message());
+            state.emit(
+                "JOB_FAILED",
+                json!({"jobId": job.id, "message": e.message()}),
+            );
+            state.emit(
+                "SCAN_FAILED",
+                json!({"jobId": job.id, "message": e.message()}),
+            );
             Err(e)
         }
     }

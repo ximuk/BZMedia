@@ -4,12 +4,13 @@ mod id;
 mod media;
 mod metadata;
 mod metrics;
+mod plugin;
 mod server;
 mod service;
 mod state;
 
 use crate::{config::Config, media::MediaIndex};
-use std::sync::{Arc, RwLock};
+use std::sync::{atomic::AtomicBool, Arc, RwLock};
 
 #[tokio::main]
 async fn main() {
@@ -34,19 +35,21 @@ async fn main() {
 
     let initial_libraries = config.libraries.clone();
     config.libraries.clear();
-    let runtime = match state::RuntimeState::load(
-        &config.server.data_dir,
-        &config.auth,
-        &initial_libraries,
-        config.server.max_scan_history,
-        config.server.max_playback_history,
-    ) {
-        Ok(runtime) => runtime,
-        Err(err) => {
-            eprintln!("[error] {err}");
-            std::process::exit(1);
-        }
-    };
+    let runtime = Arc::new(
+        match state::RuntimeState::load(
+            &config.server.data_dir,
+            &config.auth,
+            &initial_libraries,
+            config.server.max_scan_history,
+            config.server.max_playback_history,
+        ) {
+            Ok(runtime) => runtime,
+            Err(err) => {
+                eprintln!("[error] {err}");
+                std::process::exit(1);
+            }
+        },
+    );
     if let Err(err) = runtime.sync_auth_config(&mut config.auth) {
         eprintln!("[error] {err}");
         std::process::exit(1);
@@ -55,21 +58,26 @@ async fn main() {
         config.scan.extensions = extensions;
     }
     let libraries = runtime.libraries().unwrap_or_default();
-    let metadata = crate::metadata::MetadataService::from_config(&config);
+    let host = plugin::host::PluginHost::new(config.server.data_dir.clone(), runtime.clone()).await;
+    let state = Arc::new(server::AppState {
+        config,
+        index: RwLock::new(MediaIndex::default()),
+        runtime,
+        host,
+        cancel_flag: Arc::new(AtomicBool::new(false)),
+    });
+    let metadata = state.metadata_service();
     println!("元数据来源：{}", metadata.providers().join(", "));
-    let index = MediaIndex::scan(&config, &libraries);
+    let index = MediaIndex::scan_with(&state.scan_config(), &libraries, &metadata, false);
     let total: usize = index.all_items().count();
+    *state.index.write().unwrap_or_else(|e| e.into_inner()) = index;
     println!("服务已启动：http://{addr}（兼容 API：http://{addr}/emby）");
     println!(
         "BZMedia 已索引 {} 个媒体库，共 {total} 个媒体文件",
         libraries.len()
     );
 
-    let state = Arc::new(server::AppState {
-        config,
-        index: RwLock::new(index),
-        runtime,
-    });
+    crate::service::scheduler::start(state.clone());
     if let Err(err) = axum::serve(listener, server::router(state))
         .with_graceful_shutdown(shutdown_signal())
         .await

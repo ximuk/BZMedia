@@ -49,3 +49,10 @@ cache_days = 30
 # BZMEDIA_AUTH_USERNAME / BZMEDIA_AUTH_PASSWORD
 # BZMEDIA_METADATA_LOCAL_NFO / BZMEDIA_METADATA_TMDB_ENABLED
 # BZMEDIA_METADATA_TMDB_API_KEY / BZMEDIA_METADATA_TMDB_LANGUAGE
+
+# 插件与通知：
+# - 已安装插件位于 data_dir/plugins/<id>/，含 manifest.json 与入口脚本；
+#   插件配置位于各自目录的 config.json，仅通过 BZMEDIA_PLUGIN_CONFIG 环境变量传给子进程。
+# - 插件商店来源、启停、配置、通知目标与投递记录持久化在 data_dir/state.json；
+#   商店来源可在管理端「插件库 → 插件商店来源」（PUT /api/v1/admin/plugin-store）设置，
+#   默认留空仅支持本地目录安装。随仓库示例：examples/plugins/webhook-notify/。

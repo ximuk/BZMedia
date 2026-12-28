@@ -10,6 +10,7 @@ use std::{
     collections::HashMap,
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering as AtomicOrdering},
 };
 
 pub struct MediaLibrary {
@@ -18,12 +19,14 @@ pub struct MediaLibrary {
 }
 
 /// 内存媒体索引：启动时构建，可通过 POST /emby/System/Scan 手动重建。
+#[derive(Default)]
 pub struct MediaIndex {
     pub libraries: Vec<MediaLibrary>,
     by_id: HashMap<String, (usize, usize)>,
 }
 
 impl MediaIndex {
+    #[allow(dead_code)]
     pub fn scan(config: &Config, libraries: &[LibraryConfig]) -> Self {
         let metadata = MetadataService::from_config(config);
         Self::scan_with(config, libraries, &metadata, false)
@@ -36,13 +39,30 @@ impl MediaIndex {
         metadata: &MetadataService,
         force: bool,
     ) -> Self {
+        Self::scan_with_cancel(config, libraries, metadata, force, None)
+    }
+
+    /// 支持原子取消标志的扫描入口：标志置位后立即中止遍历。
+    pub fn scan_with_cancel(
+        config: &Config,
+        libraries: &[LibraryConfig],
+        metadata: &MetadataService,
+        force: bool,
+        cancel: Option<&AtomicBool>,
+    ) -> Self {
         let mut result = Vec::with_capacity(libraries.len());
         let mut by_id = HashMap::new();
 
         for (lib_idx, lib) in libraries.iter().enumerate() {
+            if cancel.is_some_and(|c| c.load(AtomicOrdering::SeqCst)) {
+                break;
+            }
             let lib_id = library_id(lib);
             let mut items = Vec::new();
             for root in &lib.paths {
+                if cancel.is_some_and(|c| c.load(AtomicOrdering::SeqCst)) {
+                    break;
+                }
                 let mut root_items = Vec::new();
                 walk(
                     root,
@@ -52,6 +72,7 @@ impl MediaIndex {
                     metadata,
                     force,
                     &mut root_items,
+                    cancel,
                 );
                 items.append(&mut root_items);
             }
@@ -163,6 +184,7 @@ fn compare_items(a: &MediaItem, b: &MediaItem) -> Ordering {
         .then(a.file_name.cmp(&b.file_name))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn walk(
     dir: &Path,
     lib_root: &Path,
@@ -171,7 +193,11 @@ fn walk(
     metadata: &MetadataService,
     force: bool,
     out: &mut Vec<IndexedItem>,
+    cancel: Option<&AtomicBool>,
 ) {
+    if cancel.is_some_and(|c| c.load(AtomicOrdering::SeqCst)) {
+        return;
+    }
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) => {
@@ -181,6 +207,9 @@ fn walk(
     };
 
     for entry in entries.flatten() {
+        if cancel.is_some_and(|c| c.load(AtomicOrdering::SeqCst)) {
+            return;
+        }
         // 使用 file_type 而非 is_dir，避免跟随符号链接形成循环。
         let file_type = match entry.file_type() {
             Ok(ft) => ft,
@@ -193,7 +222,9 @@ fn walk(
         }
         let path = entry.path();
         if file_type.is_dir() {
-            walk(&path, lib_root, lib, extensions, metadata, force, out);
+            walk(
+                &path, lib_root, lib, extensions, metadata, force, out, cancel,
+            );
         } else if file_type.is_file() {
             let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
                 continue;

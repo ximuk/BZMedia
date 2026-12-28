@@ -6,12 +6,12 @@
 
 ## 项目定位
 
-- **轻量**：单二进制后端 + 静态前端产物，无外部数据库、无转码进程、无插件系统；仅 7 个 Rust 依赖（其中 `ureq` 仅用于可选的 TMDB 在线刮削）。
+- **轻量**：单二进制后端 + 静态前端产物，无外部数据库、无转码进程；仅 7 个 Rust 依赖（其中 `ureq` 仅用于可选的 TMDB 在线刮削），插件以独立子进程通讯，不增加 Rust 依赖。
 - **可维护**：`domain` / `service` / `api` 分层，业务规则唯一实现；`api/v1` 与 `api/emby` 只做适配与 DTO 映射。
 - **可对接**：ID 为稳定 GUID，兼容常见 Emby 客户端的浏览与直连播放，同时提供 camelCase 的 `/api/v1` 接口供自有前端使用。
 
-**明确不做**：视频转码、字幕与音乐库、LiveTV / DLNA / Sync、WebSocket、插件系统、通知推送、数据库迁移。元数据支持本地 `.nfo` / `.meta.json`（默认启用、零额外依赖）与可选 TMDB 在线刮削（默认关闭）。
-这些功能会显著增加复杂度，与「个人轻量点播」的定位冲突；架构上保留了后续按需扩展的空间。
+**明确不做**：视频转码、字幕与音乐库、LiveTV / DLNA / Sync、WebSocket、数据库迁移与双数据库后端。元数据支持本地 `.nfo` / `.meta.json`（默认启用、零额外依赖）与可选 TMDB 在线刮削（默认关闭）。
+这些功能会显著增加复杂度，与「个人轻量点播」的定位冲突；架构上保留了按需扩展的空间。
 
 ## 功能范围
 
@@ -22,7 +22,9 @@
 - 账号本地增删改，按账号分配可见媒体库；视图、条目、封面、流、播放上报均按当前账号校验，跨账号或跨库返回 403。扫描历史与播放记录按账号隔离，上限 `max_scan_history=200`、`max_playback_history=1000` 可配置（1–10000）。
 - 元数据按 `MetadataProvider` 抽象接入：本地 `.nfo` / `.meta.json` 与同目录封面默认启用，TMDB 在线刮削可选开启并缓存于 `data_dir/metadata-cache`；扫描或管理端「立即刮削」时写入标题、年份、季集、简介与海报，可在「系统设置」运行期开关。
 - 收藏、继续观看、观看历史、相似推荐、虚拟合集；收藏与播放进度持久化于 `data/state.json`。
-- 管理控制台：运行时长、CPU / 内存 / 磁盘占用、健康诊断、活动与审计记录、作业状态、计划任务定义、媒体库与用户管理、服务器设置。
+- 管理控制台：运行时长、CPU / 内存 / 磁盘占用、健康诊断、活动与审计记录、作业状态、可启停与调周期的计划任务、媒体库与用户管理、服务器设置。
+- 插件与通知：进程外 JSON 行 RPC 插件（`metadata` / `notification` 两类扩展点），支持本地目录或商店 `index.json` 安装、启停、配置、健康检查与日志；内置 Webhook 通知提供器与示例 Python 插件，管理端可配置通知目标、测试投递、轮换密语、查看投递记录与重试。
+- 账号安全：修改密码后旧 AccessToken 立即失效，登录令牌带持久化随机因子，避免密码改回原值时旧令牌复活。
 - React 前端沿用 `design-c` 视觉令牌，页面布局对齐 Lux：顶栏左品牌 Logo、中五项导航、右账号设置；首页通栏居中 Hero 与两列横幅媒体库卡；管理端固定左侧栏 + 服务器状态行 / 六项统计 / 正在播放 / 活跃状况。默认素宣外观。
 
 ## 目录结构
@@ -37,20 +39,25 @@ BZMedia/
 │   ├── error.rs               # 统一结构化错误 {error:{code,message,requestId}}
 │   ├── id.rs                  # 稳定 GUID 生成
 │   ├── metrics.rs             # CPU / 内存 / 磁盘采样（零新增依赖）
-│   ├── state.rs               # 媒体库、账号、扫描/播放历史、收藏、进度、活动与作业持久化
+│   ├── state.rs               # 媒体库、账号、扫描/播放历史、收藏、进度、活动、作业与通知状态持久化
 │   ├── media/                 # 内存索引、扫描、文件名解析
 │   │   ├── mod.rs / model.rs / naming.rs
 │   ├── metadata/              # 元数据提供者抽象、本地 .nfo/.meta.json 与可选 TMDB
 │   │   ├── mod.rs / local.rs / tmdb.rs
-│   ├── service/               # 领域服务：access / catalog / library / playback / system
-│   │   ├── mod.rs / access.rs / catalog.rs / library.rs / playback.rs / system.rs
+│   ├── service/               # 领域服务：access / catalog / library / playback / system / scheduler
+│   │   ├── mod.rs / access.rs / catalog.rs / library.rs / playback.rs / system.rs / scheduler.rs
+│   ├── plugin/                # 插件宿主：清单、存储、子进程 RPC、通知投递
+│   │   ├── manifest.rs / store.rs / rpc.rs / host.rs / builtin.rs
 │   └── server/                # 路由与适配层
 │       ├── mod.rs             # 路由装配与应用状态
 │       ├── stream.rs          # 文件直连、Range 解析与 MIME 映射
 │       ├── ui.rs              # React 静态产物托管（/ 与 /admin）
 │       ├── v1/                # camelCase 自有接口（React 前端使用）
 │       │   ├── mod.rs / auth.rs / catalog.rs / health.rs / playback.rs / admin.rs
+│       │   ├── plugins.rs / notifications.rs
 │       └── emby/mod.rs        # BZMedia API 兼容层（/ 与 /emby）
+├── examples/plugins/webhook-notify/  # 零第三方依赖 Python 通知插件示例
+├── docs/FEATURES-PLUGINS.md   # 插件协议、通知与计划任务契约
 ├── web/                       # React + TS + Vite 统一前端（观影 + /admin 控制台）
 │   ├── index.html / package.json / vite.config.ts / tsconfig.json
 │   └── src/{main.tsx,App.tsx,api.ts,endpoints.ts,types.ts,router.ts,theme.tsx,icons.tsx,
@@ -92,7 +99,7 @@ cargo build --release
 | `[server]` | `host` / `port` | 监听地址与端口 | `127.0.0.1` / `8080` |
 | `[server]` | `web_dir` | React 前端静态产物目录 | `web/dist` |
 | `[server]` | `admin_dir` | 预留管理端目录；若不存在 `index.html` 则回退 `web_dir` | `admin/dist` |
-| `[server]` | `data_dir` | 媒体库配置、扫描历史、播放记录、账号与收藏持久化目录 | `data` |
+| `[server]` | `data_dir` | 媒体库配置、扫描历史、播放记录、账号、收藏、插件与通知状态持久化目录 | `data` |
 | `[server]` | `max_scan_history` | 每个账号最多保留的扫描任务历史条数（1–10000） | `200` |
 | `[server]` | `max_playback_history` | 每个账号最多保留的播放记录条数（1–10000） | `1000` |
 | `[auth]` | `username` / `password` | 初始管理员凭据；密码为空表示仅凭用户名登录 | `admin` / 空 |
@@ -120,7 +127,9 @@ cargo build --release
 - 浏览：`GET /libraries`、`GET /libraries/{libraryId}/items`、`GET /home`、`GET /search`、`GET /collections/{collectionId}`
 - 条目：`GET /items/{itemId}`、`/similar`、`/images/{imageType}`、`/stream`（Range）、`/download`
 - 个人：`GET /favorites`、`PUT|DELETE /items/{itemId}/favorite`、`POST /items/{itemId}/progress`、`GET|DELETE /continue-watching`、`GET /watch-history`
-- 管理（仅管理员）：`/admin/dashboard`、`/admin/health`、`/admin/activity`、`/admin/audit`、`/admin/jobs`、`/admin/scheduled-tasks`、`/admin/tasks/scan`、`/admin/settings`、`/admin/users`、`/admin/libraries`、`/admin/directory-browse`、`POST /admin/metadata/scrape`（`{libraryId?, force}`，按当前可见库刮削并记录作业）
+- 管理（仅管理员）：`/admin/dashboard`、`/admin/health`、`/admin/activity`、`/admin/audit`、`/admin/jobs`、`/admin/scheduled-tasks`（`GET`、单任务 `GET|PUT`）、`/admin/tasks/scan`、`/admin/settings`、`/admin/users`、`/admin/libraries`、`/admin/directory-browse`、`POST /admin/metadata/scrape`（`{libraryId?, force, targetIds?}`）、`PATCH /me/password`
+- 插件：`GET /admin/plugins`、`/installed`、`/notification-providers`、`/check-updates`、`/plugin-store`、`POST /admin/plugins/install`、`DELETE|PATCH /admin/plugins/{id}`、`PUT|GET /admin/plugins/{id}/config|enabled|logs|icon`、`POST /admin/plugins/{id}/check-health`
+- 通知：`GET|POST /admin/notifications/destinations`、`PATCH|DELETE /admin/notifications/destinations/{id}`、`POST .../test`、`POST .../rotate-secret`、`GET .../deliveries`、`POST .../deliveries/{id}/retry`
 - 公开探针：`GET /health`（`{status, service, version, items, uptimeMs}`）
 
 ### 兼容层（PascalCase，`/emby` 与根路径双挂载）
@@ -146,6 +155,16 @@ cargo build --release
 浏览器 `<video>` / `<img>` 无法附加自定义请求头，因此流与封面使用同样支持的 `api_key` 查询参数。
 所有 ID 均为稳定哈希生成的 GUID，重启后保持不变；JSON 响应不暴露宿主机文件路径。扫描不跟随符号链接；只接受由索引映射出的路径，不接收用户传入的文件路径。
 媒体库 `kind` 支持 `movie` / `tv` / `mixed` / `homevideo`，`paths` 为根目录数组（兼容旧单路径 `path`）；`mixed` 与 `tv` 均按 `SxxExx` 解析剧集条目。目录浏览只读且仅管理员可用。
+
+## 插件、通知与计划任务
+
+完整协议与接口契约见 [docs/FEATURES-PLUGINS.md](docs/FEATURES-PLUGINS.md)。
+
+- **插件形态**：`manifest.json`（`formatVersion=1`、`apiVersion=1`）声明能力、权限与配置字段；宿主以独立子进程启动，通过 stdin/stdout 单行 JSON 行 RPC 通讯，响应上限 4 MiB、stderr 保留最近 200 行。只内置 `metadata` 与 `notification` 两类扩展点，不开放宿主机文件系统 API。
+- **安装与来源**：管理端「插件库 → 插件商店」支持本地目录安装（`POST /api/v1/admin/plugins/install` 传 `path`）与可配置的远程 `index.json` 商店（含 SHA-256 校验）；已安装插件位于 `data_dir/plugins/<id>/`，配置保存在各自目录的 `config.json` 并仅通过 `BZMEDIA_PLUGIN_CONFIG` 环境变量传给子进程。
+- **随仓库示例**：`examples/plugins/webhook-notify/` 是仅依赖 Python 3 标准库的通知插件，演示 `plugin.hello` / `plugin.health` / `notification.send`；另有内置 `builtin.webhook` 提供器（请求头 `X-BZMedia-Token`），无需运行外部进程即可投递。
+- **通知与事件**：8 类事件（`MEDIA_ADDED`、`MEDIA_REMOVED`、`METADATA_UPDATED`、`SCAN_COMPLETED`、`SCAN_FAILED`、`JOB_FAILED`、`PLAYBACK_STARTED`、`PLAYBACK_STOPPED`），支持目标启停、密语轮换、测试投递、投递记录查询与失败重试。
+- **计划任务**：`startup-scan`（启动扫描）、`periodic-scan`（周期扫描，最小间隔 5 分钟）、`metadata-refresh`（元数据刷新）在管理端「任务与日志」可启停并调整周期；刮削作业支持 `targetIds` 定向目标与原子取消标志。
 
 ## Web 前端
 

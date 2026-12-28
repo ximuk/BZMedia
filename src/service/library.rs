@@ -4,7 +4,6 @@ use crate::{
     config::{normalize_library, validate_library, LibraryKind},
     error::AppError,
     media::{library_id, MediaIndex},
-    metadata::MetadataService,
     server::AppState,
     service::access::{ensure_admin, Auth},
     state::{LibraryConfig, ScanTask},
@@ -18,7 +17,10 @@ use serde_json::{json, Value};
 use std::{
     fs,
     path::{Component, Path as FsPath, PathBuf},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 #[derive(Debug, Deserialize)]
@@ -123,10 +125,24 @@ pub fn refresh_index(state: &Arc<AppState>) -> Result<usize, AppError> {
 
 /// 重建索引并按当前配置刮削元数据，返回（条目总数，命中元数据的条目数）。
 pub fn refresh_index_with(state: &Arc<AppState>, force: bool) -> Result<(usize, usize), AppError> {
+    refresh_index_with_cancel(state, force, None)
+}
+
+/// 支持原子取消的重建索引入口，并同步分发媒体增删事件。
+pub fn refresh_index_with_cancel(
+    state: &Arc<AppState>,
+    force: bool,
+    cancel: Option<&AtomicBool>,
+) -> Result<(usize, usize), AppError> {
+    let before = index_snapshot(state);
     let libraries = state.runtime.libraries().map_err(AppError::Internal)?;
     let config = state.scan_config();
-    let metadata = MetadataService::from_config(&config);
-    let new_index = MediaIndex::scan_with(&config, &libraries, &metadata, force);
+    let metadata = state.metadata_service();
+    let new_index = MediaIndex::scan_with_cancel(&config, &libraries, &metadata, force, cancel);
+    let cancelled = cancel.is_some_and(|c| c.load(Ordering::SeqCst));
+    if cancelled {
+        return Err(AppError::BadRequest("元数据刷新已取消".to_owned()));
+    }
     let total = new_index.all_items().count();
     let metadata_items = new_index
         .all_items()
@@ -137,7 +153,54 @@ pub fn refresh_index_with(state: &Arc<AppState>, force: bool) -> Result<(usize, 
         .write()
         .map_err(|_| AppError::Internal("媒体索引锁已损坏".to_owned()))?;
     *guard = new_index;
+    drop(guard);
+    emit_diff(state, &before);
     Ok((total, metadata_items))
+}
+
+fn index_snapshot(state: &Arc<AppState>) -> Vec<(String, String)> {
+    state
+        .index
+        .read()
+        .map(|index| {
+            index
+                .all_items()
+                .map(|i| (i.item.id.clone(), i.item.title.clone()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 对比扫描前后索引，异步分发 MEDIA_ADDED / MEDIA_REMOVED 事件。
+fn emit_diff(state: &Arc<AppState>, before: &[(String, String)]) {
+    let after = index_snapshot(state);
+    let old: std::collections::HashMap<&str, &str> = before
+        .iter()
+        .map(|(id, name)| (id.as_str(), name.as_str()))
+        .collect();
+    let new: std::collections::HashMap<&str, &str> = after
+        .iter()
+        .map(|(id, name)| (id.as_str(), name.as_str()))
+        .collect();
+    let added: Vec<Value> = new
+        .iter()
+        .filter(|(id, _)| !old.contains_key(*id))
+        .map(|(id, name)| json!({"id": id, "name": name}))
+        .collect();
+    let removed: Vec<Value> = old
+        .iter()
+        .filter(|(id, _)| !new.contains_key(*id))
+        .map(|(id, name)| json!({"id": id, "name": name}))
+        .collect();
+    if !added.is_empty() {
+        state.emit("MEDIA_ADDED", json!({"count": added.len(), "items": added}));
+    }
+    if !removed.is_empty() {
+        state.emit(
+            "MEDIA_REMOVED",
+            json!({"count": removed.len(), "items": removed}),
+        );
+    }
 }
 
 fn response(state: &Arc<AppState>, total: usize) -> Result<Json<Value>, AppError> {
@@ -260,14 +323,29 @@ pub struct DirectoryQuery {
 pub fn perform_scan(auth: &Auth, state: &Arc<AppState>) -> Result<Value, AppError> {
     let allowed = &auth.user.library_ids;
     let (task_id, started_at) = state.runtime.begin_scan(auth.user_id(), allowed.len());
+    let before = index_snapshot(state);
     let config = state.scan_config();
-    let metadata = MetadataService::from_config(&config);
-    let new_index = MediaIndex::scan_with(
+    let metadata = state.metadata_service();
+    let new_index = MediaIndex::scan_with_cancel(
         &config,
         &state.runtime.libraries().map_err(AppError::Internal)?,
         &metadata,
         false,
+        Some(&state.cancel_flag),
     );
+    if state.is_cancelled() {
+        let _ = state.runtime.finish_scan(ScanTask {
+            id: task_id,
+            user_id: auth.user_id().to_owned(),
+            started_at,
+            finished_at: started_at,
+            items: 0,
+            libraries: 0,
+            ok: false,
+            message: "扫描已取消".to_owned(),
+        });
+        return Err(AppError::BadRequest("扫描已取消".to_owned()));
+    }
     let count = new_index
         .all_items()
         .filter(|item| auth.can_see_library(&item.item.library_id))
@@ -284,6 +362,7 @@ pub fn perform_scan(auth: &Auth, state: &Arc<AppState>) -> Result<Value, AppErro
             .map_err(|_| AppError::Internal("媒体索引锁已损坏".to_owned()))?;
         *guard = new_index;
     }
+    emit_diff(state, &before);
     let task = state
         .runtime
         .finish_scan(ScanTask {
@@ -297,7 +376,41 @@ pub fn perform_scan(auth: &Auth, state: &Arc<AppState>) -> Result<Value, AppErro
             message: "扫描完成".to_owned(),
         })
         .map_err(AppError::Internal)?;
+    state.emit(
+        "SCAN_COMPLETED",
+        json!({"taskId": task.id, "userId": auth.user_id(), "items": count, "libraries": libraries}),
+    );
     Ok(json!({ "ok": true, "items": count, "task": task }))
+}
+
+/// 按媒体条目 ID 定向重新刮削元数据，不重建整个索引。
+pub fn scrape_targets(
+    state: &Arc<AppState>,
+    target_ids: &[String],
+    force: bool,
+) -> Result<(usize, usize), AppError> {
+    let metadata = state.metadata_service();
+    let mut guard = state
+        .index
+        .write()
+        .map_err(|_| AppError::Internal("媒体索引锁已损坏".to_owned()))?;
+    let mut hit = 0usize;
+    for lib in &mut guard.libraries {
+        for indexed in &mut lib.items {
+            if state.is_cancelled() {
+                return Err(AppError::BadRequest("元数据刮削已取消".to_owned()));
+            }
+            if !target_ids.contains(&indexed.item.id) {
+                continue;
+            }
+            let mut poster = indexed.poster_path.clone();
+            if metadata.apply(&mut indexed.item, &indexed.path, &mut poster, force) {
+                indexed.poster_path = poster;
+                hit += 1;
+            }
+        }
+    }
+    Ok((target_ids.len(), hit))
 }
 
 /// 兼容旧配置字段的校验接口，供启动阶段复用。

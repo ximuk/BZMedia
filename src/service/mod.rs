@@ -4,4 +4,5 @@ pub mod access;
 pub mod catalog;
 pub mod library;
 pub mod playback;
+pub mod scheduler;
 pub mod system;

@@ -3,9 +3,17 @@
 //! 文件写入使用临时文件 + 原子替换，避免进程中断造成半写入。
 //! 每个账号的媒体库、扫描历史、播放记录、收藏与进度彼此隔离，互不越权访问。
 
-use crate::{config::AuthConfig, id::stable_guid};
+use crate::{
+    config::AuthConfig,
+    id::stable_guid,
+    plugin::state::{
+        default_scheduled_tasks, DeliveryRecord, NotificationDestination, NotificationState,
+        PluginState, ScheduledTaskState,
+    },
+};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs,
     io::Write,
     path::{Path, PathBuf},
@@ -85,14 +93,17 @@ pub struct LocalUser {
     /// 账号可见/可操作的媒体库 ID；空表示不分配任何媒体库。
     pub library_ids: Vec<String>,
     pub created_at: u64,
+    /// 每次登录/改密旋转的随机因子，防止旧令牌在凭据还原后复活。
+    #[serde(default)]
+    pub token_nonce: String,
 }
 
 impl LocalUser {
-    /// 登录成功后下发的访问令牌；由账号凭据确定性派生，重启后仍有效。
+    /// 登录成功后下发的访问令牌；由账号凭据与 nonce 派生，重启后仍有效。
     pub fn access_token(&self, api_key: &str) -> String {
         stable_guid(&format!(
-            "bzmedia-token:{}:{}:{}",
-            self.name, self.password, api_key
+            "bzmedia-token:{}:{}:{}:{}",
+            self.name, self.password, api_key, self.token_nonce
         ))
         .replace('-', "")
     }
@@ -182,6 +193,14 @@ struct Persisted {
     settings: RuntimeSettings,
     #[serde(default)]
     jobs: Vec<JobRecord>,
+    #[serde(default)]
+    plugins: Vec<PluginState>,
+    #[serde(default)]
+    notifications: NotificationState,
+    #[serde(default)]
+    scheduled_tasks: BTreeMap<String, ScheduledTaskState>,
+    #[serde(default)]
+    revoked_tokens: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -204,6 +223,10 @@ pub struct RuntimeState {
     progress: RwLock<Vec<PlaybackProgress>>,
     settings: RwLock<RuntimeSettings>,
     jobs: RwLock<Vec<JobRecord>>,
+    plugins: RwLock<Vec<PluginState>>,
+    notifications: RwLock<NotificationState>,
+    scheduled_tasks: RwLock<BTreeMap<String, ScheduledTaskState>>,
+    revoked_tokens: RwLock<Vec<String>>,
     write_lock: Mutex<()>,
 }
 
@@ -276,6 +299,7 @@ impl RuntimeState {
                 is_disabled: false,
                 library_ids: all_library_ids.to_vec(),
                 created_at: now_ms(),
+                token_nonce: String::new(),
             });
         }
         let scans = per_user_limit(persisted.scans, max_scans, |t| &t.user_id);
@@ -297,6 +321,14 @@ impl RuntimeState {
             progress: RwLock::new(persisted.progress),
             settings: RwLock::new(persisted.settings),
             jobs: RwLock::new(jobs),
+            plugins: RwLock::new(persisted.plugins),
+            notifications: RwLock::new(persisted.notifications),
+            scheduled_tasks: RwLock::new(if persisted.scheduled_tasks.is_empty() {
+                default_scheduled_tasks()
+            } else {
+                persisted.scheduled_tasks
+            }),
+            revoked_tokens: RwLock::new(persisted.revoked_tokens),
             write_lock: Mutex::new(()),
         };
         state.persist()?;
@@ -349,6 +381,26 @@ impl RuntimeState {
                 .jobs
                 .read()
                 .map_err(|_| "作业记录锁已损坏".to_owned())?
+                .clone(),
+            plugins: self
+                .plugins
+                .read()
+                .map_err(|_| "插件状态锁已损坏".to_owned())?
+                .clone(),
+            notifications: self
+                .notifications
+                .read()
+                .map_err(|_| "通知状态锁已损坏".to_owned())?
+                .clone(),
+            scheduled_tasks: self
+                .scheduled_tasks
+                .read()
+                .map_err(|_| "计划任务锁已损坏".to_owned())?
+                .clone(),
+            revoked_tokens: self
+                .revoked_tokens
+                .read()
+                .map_err(|_| "令牌撤销集合锁已损坏".to_owned())?
                 .clone(),
         };
         let json =
@@ -736,6 +788,7 @@ impl RuntimeState {
             is_disabled: false,
             library_ids,
             created_at: now_ms(),
+            token_nonce: String::new(),
         };
         {
             let mut users = self
@@ -941,5 +994,161 @@ impl RuntimeState {
         self.persist_libraries()?;
         self.persist()?;
         Ok(())
+    }
+
+    pub fn plugins(&self) -> Vec<PluginState> {
+        self.plugins.read().map(|v| v.clone()).unwrap_or_default()
+    }
+
+    pub fn plugin(&self, id: &str) -> Option<PluginState> {
+        self.plugins().into_iter().find(|p| p.id == id)
+    }
+
+    pub fn replace_plugins(&self, plugins: Vec<PluginState>) -> Result<(), String> {
+        {
+            let mut guard = self
+                .plugins
+                .write()
+                .map_err(|_| "插件状态锁已损坏".to_owned())?;
+            *guard = plugins;
+        }
+        self.persist()
+    }
+
+    pub fn notification_state(&self) -> NotificationState {
+        self.notifications
+            .read()
+            .map(|v| v.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn save_destinations(
+        &self,
+        destinations: Vec<NotificationDestination>,
+    ) -> Result<(), String> {
+        {
+            let mut guard = self
+                .notifications
+                .write()
+                .map_err(|_| "通知状态锁已损坏".to_owned())?;
+            guard.destinations = destinations;
+        }
+        self.persist()
+    }
+
+    pub fn save_deliveries(&self, mut deliveries: Vec<DeliveryRecord>) -> Result<(), String> {
+        deliveries.truncate(500);
+        {
+            let mut guard = self
+                .notifications
+                .write()
+                .map_err(|_| "通知状态锁已损坏".to_owned())?;
+            guard.deliveries = deliveries;
+        }
+        self.persist()
+    }
+
+    pub fn store_config(&self) -> crate::plugin::store::StoreConfig {
+        self.notification_state().store
+    }
+
+    pub fn save_store_config(
+        &self,
+        store: crate::plugin::store::StoreConfig,
+    ) -> Result<(), String> {
+        {
+            let mut guard = self
+                .notifications
+                .write()
+                .map_err(|_| "通知状态锁已损坏".to_owned())?;
+            guard.store = store;
+        }
+        self.persist()
+    }
+
+    pub fn scheduled_tasks(&self) -> BTreeMap<String, ScheduledTaskState> {
+        self.scheduled_tasks
+            .read()
+            .map(|v| v.clone())
+            .unwrap_or_default()
+    }
+
+    pub fn update_scheduled_task(
+        &self,
+        id: &str,
+        enabled: Option<bool>,
+        interval_minutes: Option<u64>,
+    ) -> Result<ScheduledTaskState, String> {
+        let updated = {
+            let mut guard = self
+                .scheduled_tasks
+                .write()
+                .map_err(|_| "计划任务锁已损坏".to_owned())?;
+            let task = guard
+                .get_mut(id)
+                .ok_or_else(|| format!("计划任务不存在: {id}"))?;
+            if let Some(v) = enabled {
+                task.enabled = v;
+            }
+            if let Some(v) = interval_minutes {
+                task.interval_minutes = v;
+            }
+            task.clone()
+        };
+        self.persist()?;
+        Ok(updated)
+    }
+
+    /// 旋转账号令牌因子并持久化；旧令牌立即失效，即使密码改回原值也不会复活。
+    pub fn rotate_token_nonce(&self, id: &str) -> Result<LocalUser, String> {
+        let mut users = self
+            .users
+            .write()
+            .map_err(|_| "用户列表锁已损坏".to_owned())?;
+        let pos = users
+            .iter()
+            .position(|u| u.id == id)
+            .ok_or_else(|| "用户不存在".to_owned())?;
+        let seed = format!("token-nonce:{}:{}:{}", id, now_ms(), users[pos].token_nonce);
+        users[pos].token_nonce = stable_guid(&seed);
+        let updated = users[pos].clone();
+        drop(users);
+        self.persist()?;
+        Ok(updated)
+    }
+
+    pub fn revoke_token(&self, token: &str) -> Result<(), String> {
+        {
+            let mut guard = self
+                .revoked_tokens
+                .write()
+                .map_err(|_| "令牌撤销集合锁已损坏".to_owned())?;
+            if !guard.iter().any(|t| t == token) {
+                guard.push(token.to_owned());
+                guard.truncate(1000);
+            }
+        }
+        self.persist()
+    }
+
+    pub fn is_token_revoked(&self, token: &str) -> bool {
+        self.revoked_tokens
+            .read()
+            .is_ok_and(|all| all.iter().any(|t| t == token))
+    }
+
+    /// 写插件/通知相关的审计事件，失败静默。
+    pub fn audit(&self, kind: &str, message: impl Into<String>, ok: bool) {
+        let _ = self.push_event(ActivityEvent {
+            id: stable_guid(&format!("event:{kind}:{}", now_ms())),
+            kind: kind.to_owned(),
+            at: now_ms(),
+            user_id: String::new(),
+            user_name: "system".to_owned(),
+            item_id: None,
+            item_name: None,
+            ok,
+            message: message.into(),
+        });
     }
 }

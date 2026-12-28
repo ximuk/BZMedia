@@ -47,7 +47,7 @@ pub struct MetadataHint<'a> {
 }
 
 pub trait MetadataProvider: Send + Sync {
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
     fn lookup(&self, hint: &MetadataHint<'_>) -> Option<Metadata>;
 }
 
@@ -71,8 +71,13 @@ impl MetadataService {
         Self { providers }
     }
 
-    pub fn providers(&self) -> Vec<&'static str> {
-        self.providers.iter().map(|p| p.name()).collect()
+    /// 追加一个运行期数据源（例如已启用的 metadata 插件）。
+    pub fn add_provider(&mut self, provider: Box<dyn MetadataProvider>) {
+        self.providers.push(provider);
+    }
+
+    pub fn providers(&self) -> Vec<String> {
+        self.providers.iter().map(|p| p.name().to_owned()).collect()
     }
 
     /// 将命中的元数据合并到条目；返回是否至少有一个数据源命中。

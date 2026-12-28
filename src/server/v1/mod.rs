@@ -5,7 +5,9 @@ pub mod admin;
 pub mod auth;
 pub mod catalog;
 pub mod health;
+pub mod notifications;
 pub mod playback;
+pub mod plugins;
 
 use crate::{
     media::model::{ItemKind, LibraryInfo, MediaItem},
@@ -221,6 +223,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/v1/auth/login", post(auth::login))
         .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/auth/me", get(auth::me))
+        .route("/api/v1/me/password", patch(auth::change_password))
         .route("/api/v1/admin/dashboard", get(admin::dashboard))
         .route("/api/v1/admin/health", get(admin::health_probe))
         .route("/api/v1/admin/activity", get(admin::activity))
@@ -229,6 +232,10 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/v1/admin/jobs/{jobId}", get(admin::job))
         .route("/api/v1/admin/jobs/{jobId}/cancel", post(admin::cancel_job))
         .route("/api/v1/admin/scheduled-tasks", get(admin::scheduled_tasks))
+        .route(
+            "/api/v1/admin/scheduled-tasks/{id}",
+            get(admin::scheduled_task).put(admin::update_scheduled_task),
+        )
         .route("/api/v1/admin/tasks/scan", post(admin::trigger_scan))
         .route(
             "/api/v1/admin/metadata/scrape",
@@ -267,6 +274,62 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route(
             "/api/v1/admin/directory-browse",
             get(admin::directory_browse),
+        )
+        // 插件管理
+        .route("/api/v1/admin/plugins", get(plugins::list))
+        .route("/api/v1/admin/plugins/installed", get(plugins::installed))
+        .route(
+            "/api/v1/admin/plugins/notification-providers",
+            get(plugins::notification_providers),
+        )
+        .route("/api/v1/admin/plugins/install", post(plugins::install))
+        .route(
+            "/api/v1/admin/plugins/check-updates",
+            post(plugins::check_updates),
+        )
+        .route("/api/v1/admin/plugins/{id}", delete(plugins::uninstall))
+        .route(
+            "/api/v1/admin/plugins/{id}/enabled",
+            patch(plugins::set_enabled),
+        )
+        .route(
+            "/api/v1/admin/plugins/{id}/config",
+            put(plugins::set_config),
+        )
+        .route("/api/v1/admin/plugins/{id}/logs", get(plugins::logs))
+        .route(
+            "/api/v1/admin/plugins/{id}/check-health",
+            post(plugins::check_health),
+        )
+        .route("/api/v1/admin/plugins/{id}/icon", get(plugins::icon))
+        .route(
+            "/api/v1/admin/plugin-store",
+            get(plugins::get_store).put(plugins::put_store),
+        )
+        // 通知目标与投递记录
+        .route(
+            "/api/v1/admin/notifications/destinations",
+            get(notifications::list_destinations).post(notifications::create_destination),
+        )
+        .route(
+            "/api/v1/admin/notifications/destinations/{id}",
+            patch(notifications::update_destination).delete(notifications::delete_destination),
+        )
+        .route(
+            "/api/v1/admin/notifications/destinations/{id}/test",
+            post(notifications::test_destination),
+        )
+        .route(
+            "/api/v1/admin/notifications/destinations/{id}/rotate-secret",
+            post(notifications::rotate_secret),
+        )
+        .route(
+            "/api/v1/admin/notifications/deliveries",
+            get(notifications::list_deliveries),
+        )
+        .route(
+            "/api/v1/admin/notifications/deliveries/{id}/retry",
+            post(notifications::retry_delivery),
         )
         .route("/api/v1/libraries", get(catalog::libraries))
         .route(

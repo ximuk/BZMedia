@@ -67,14 +67,31 @@ pub fn record(
             )),
             user_id: auth.user_id().to_owned(),
             user_name: auth.user.name.clone(),
-            item_id,
-            item_name,
+            item_id: item_id.clone(),
+            item_name: item_name.clone(),
             action: action.to_owned(),
             position_ticks: body.position_ticks.unwrap_or(0),
             is_paused: body.is_paused.unwrap_or(action == "stopped"),
             at: now_ms(),
         })
-        .map_err(AppError::Internal)
+        .map_err(AppError::Internal)?;
+    let event = match action {
+        "started" => Some("PLAYBACK_STARTED"),
+        "stopped" => Some("PLAYBACK_STOPPED"),
+        _ => None,
+    };
+    if let Some(event) = event {
+        state.emit(
+            event,
+            json!({
+                "itemId": item_id,
+                "itemName": item_name,
+                "userId": auth.user_id(),
+                "userName": auth.user.name,
+            }),
+        );
+    }
+    Ok(())
 }
 
 pub fn history(

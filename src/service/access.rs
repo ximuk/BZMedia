@@ -49,6 +49,9 @@ pub fn resolve_user(state: &Arc<AppState>, token: &str) -> Option<LocalUser> {
             .or_else(|| users.iter().find(|u| !u.is_disabled))
             .cloned();
     }
+    if state.runtime.is_token_revoked(token) {
+        return None;
+    }
     users
         .iter()
         .find(|u| !u.is_disabled && token == u.access_token(&state.config.auth.api_key))
@@ -56,7 +59,7 @@ pub fn resolve_user(state: &Arc<AppState>, token: &str) -> Option<LocalUser> {
 }
 
 /// 按兼容规范提取访问令牌：X-Emby-Token > ?api_key= > Authorization。
-fn extract_token(headers: &HeaderMap, query: Option<&str>) -> Option<String> {
+pub fn extract_token(headers: &HeaderMap, query: Option<&str>) -> Option<String> {
     if let Some(value) = headers.get("x-emby-token").and_then(|v| v.to_str().ok()) {
         return Some(value.trim().to_owned());
     }

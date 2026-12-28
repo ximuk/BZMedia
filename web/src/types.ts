@@ -139,3 +139,142 @@ export interface SettingsDto {
 export interface DirectoryBrowse {
   path: string; parent: string | null; directories: { name: string; path: string }[];
 }
+
+/** 插件配置字段（由 manifest.configFields 声明，前端据此动态渲染表单） */
+export interface PluginConfigField {
+  key: string;
+  label: string;
+  type: 'text' | 'password' | 'number' | 'select' | 'checkbox' | (string & {});
+  required?: boolean;
+  default?: string | number | boolean | null;
+  options?: (string | { label?: string; value: string })[];
+  sensitive?: boolean;
+}
+
+export interface PluginPermissions {
+  network?: boolean;
+  filesystem?: boolean;
+  hostApi?: boolean;
+}
+
+export interface PluginDto {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  category: string;
+  type: 'metadata' | 'notification' | 'general' | (string & {});
+  author: string;
+  installed: boolean;
+  enabled: boolean;
+  configured: boolean;
+  available: boolean;
+  hasUpdate: boolean;
+  latestVersion?: string;
+  capabilities: string[];
+  configFields: PluginConfigField[];
+  permissions: PluginPermissions;
+  iconUrl?: string;
+  /** 已安装插件的当前配置（若后端返回则用于预填表单） */
+  config?: Record<string, unknown>;
+}
+
+export interface PluginStoreSource {
+  url: string;
+  enabled: boolean;
+}
+
+export interface PluginInstallRequest {
+  path?: string;
+  id?: string;
+  url?: string;
+  sha256?: string;
+}
+
+export interface PluginUpdateItem {
+  id: string;
+  currentVersion?: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+}
+
+export interface PluginHealthResult {
+  ok: boolean;
+  message: string;
+  latencyMs?: number;
+}
+
+export interface PluginLogsResult {
+  lines: string[];
+  total: number;
+}
+
+export interface NotificationProviderDto {
+  id: string;
+  name: string;
+  description: string;
+  enabled: boolean;
+  configured: boolean;
+}
+
+export const NOTIFICATION_EVENTS = [
+  'MEDIA_ADDED',
+  'MEDIA_REMOVED',
+  'METADATA_UPDATED',
+  'SCAN_COMPLETED',
+  'SCAN_FAILED',
+  'JOB_FAILED',
+  'PLAYBACK_STARTED',
+  'PLAYBACK_STOPPED',
+] as const;
+
+export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
+
+/** 契约中的 DestinationDto */
+export interface NotificationDestination {
+  id: string;
+  name: string;
+  provider: string;
+  url?: string;
+  secret?: string;
+  events: string[];
+  enabled: boolean;
+  createdAt: number | string;
+  lastStatus?: string;
+}
+
+export type DestinationDto = NotificationDestination;
+
+export interface NotificationDestinationInput {
+  name: string;
+  provider: string;
+  url?: string;
+  secret?: string;
+  events: string[];
+  enabled?: boolean;
+}
+
+/** 契约中的 DeliveryDto */
+export interface NotificationDelivery {
+  id: string;
+  destinationId: string;
+  destinationName: string;
+  event: string;
+  status: 'ok' | 'failed';
+  message: string;
+  at: number | string;
+}
+
+export type DeliveryDto = NotificationDelivery;
+
+export interface NotificationTestResult {
+  ok: boolean;
+  message: string;
+  delivery: NotificationDelivery;
+}
+
+export interface ScheduledTaskPlan {
+  id: string;
+  enabled: boolean;
+  intervalMinutes?: number;
+}

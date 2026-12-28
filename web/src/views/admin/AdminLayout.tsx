@@ -1,6 +1,6 @@
 import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { ApiError, clearSession, savedUser } from '../../api';
-import { IActivity, IFolder, IHistory, IHome, IList, ISettings, IUsers } from '../../icons';
+import { IActivity, IBell, IFolder, IHistory, IHome, IList, IPlugin, ISettings, IUsers } from '../../icons';
 import { navigate } from '../../router';
 import type { UserDto } from '../../types';
 import { endpoints } from '../../endpoints';
@@ -25,6 +25,8 @@ export function currentAdmin(): UserDto | null {
 const NAV = [
   { keys: ['', 'dashboard'], label: '仪表盘', href: '#/admin', Icon: IActivity },
   { keys: ['libraries'], label: '媒体库', href: '#/admin/libraries', Icon: IFolder },
+  { keys: ['plugins'], label: '插件库', href: '#/admin/plugins', Icon: IPlugin },
+  { keys: ['notifications'], label: '通知', href: '#/admin/notifications', Icon: IBell },
   { keys: ['users'], label: '用户与权限', href: '#/admin/users', Icon: IUsers },
   { keys: ['jobs'], label: '任务与日志', href: '#/admin/jobs', Icon: IList },
   { keys: ['activity'], label: '活动记录', href: '#/admin/activity', Icon: IHistory },

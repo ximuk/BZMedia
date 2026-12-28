@@ -40,3 +40,5 @@ export const IClose = (p: SVGProps<SVGSVGElement>) => <svg {...base} {...p}><pat
 export const ILogout = (p: SVGProps<SVGSVGElement>) => <svg {...base} {...p}><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" /></svg>;
 export const IFolder = (p: SVGProps<SVGSVGElement>) => <svg {...base} {...p}><path d="M3 6h6l2 2h10v11H3Z" /></svg>;
 export const ICheck = (p: SVGProps<SVGSVGElement>) => <svg {...base} {...p}><path d="m5 12 4 4 10-10" /></svg>;
+export const IPlugin = (p: SVGProps<SVGSVGElement>) => <svg {...base} {...p}><path d="M10 3v3a2 2 0 1 0 4 0V3h4v4a2 2 0 1 0 0 4h-4v4a2 2 0 1 1-4 0v-4H6a2 2 0 1 1 0-4h4Z" /></svg>;
+export const IBell = (p: SVGProps<SVGSVGElement>) => <svg {...base} {...p}><path d="M18 9a6 6 0 1 0-12 0c0 5-2 6-2 6h16s-2-1-2-6M10 20a2 2 0 0 0 4 0" /></svg>;

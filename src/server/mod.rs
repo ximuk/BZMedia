@@ -5,17 +5,46 @@ pub mod stream;
 pub mod ui;
 pub mod v1;
 
-use crate::state::RuntimeState;
+use crate::{plugin::host::PluginHost, state::RuntimeState};
 use axum::{routing::get, Router};
-use std::sync::{Arc, RwLock};
+use serde_json::Value;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, RwLock,
+};
 
 pub struct AppState {
     pub config: crate::config::Config,
     pub index: RwLock<crate::media::MediaIndex>,
-    pub runtime: RuntimeState,
+    pub runtime: Arc<RuntimeState>,
+    pub host: Arc<PluginHost>,
+    /// 原子取消标志：cancel_job 置位后扫描/刮削立即中止。
+    pub cancel_flag: Arc<AtomicBool>,
 }
 
 impl AppState {
+    /// 组装内置元数据提供器与已启用的 metadata 插件。
+    pub fn metadata_service(&self) -> crate::metadata::MetadataService {
+        let mut service = crate::metadata::MetadataService::from_config(&self.scan_config());
+        for provider in self.host.metadata_providers() {
+            service.add_provider(provider);
+        }
+        service
+    }
+
+    /// 异步分发事件给所有已订阅并启用的通知目的地（失败静默降级并记审计）。
+    pub fn emit(&self, event: &str, data: Value) {
+        self.host.dispatch_event(event, data, "BZMedia");
+    }
+
+    pub fn begin_cancellable(&self) {
+        self.cancel_flag.store(false, Ordering::SeqCst);
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel_flag.load(Ordering::SeqCst)
+    }
+
     /// 返回本次扫描应使用的扩展名：管理端运行期设置优先于 config.toml。
     pub fn scan_config(&self) -> crate::config::Config {
         let mut config = self.config.clone();

@@ -20,11 +20,15 @@ import UsersView from './views/admin/UsersView';
 import JobsView from './views/admin/JobsView';
 import SettingsView from './views/admin/SettingsView';
 import ActivityView from './views/admin/ActivityView';
+import PluginsView from './views/admin/PluginsView';
+import NotificationsView from './views/admin/NotificationsView';
 
 const ADMIN_SECTIONS: Record<string, () => ReactNode> = {
   '': DashboardView,
   dashboard: DashboardView,
   libraries: LibrariesView,
+  plugins: PluginsView,
+  notifications: NotificationsView,
   users: UsersView,
   jobs: JobsView,
   settings: SettingsView,
