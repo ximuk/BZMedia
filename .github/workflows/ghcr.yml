@@ -33,6 +33,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Check GHCR token scope
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:${GITHUB_REPOSITORY,,}:pull,push" \
+            | python3 -c "import sys,json; print('SCOPES:', json.load(sys.stdin).get('access'))"
+
       - name: Build pinned runtime dependency image
         run: docker build --file ./runtime/Dockerfile --tag lux-runtime:trixie-jellyfin-ffmpeg7-v1 .
 
