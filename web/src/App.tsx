@@ -73,5 +73,5 @@ export default function App() {
     }
   } else page = <HomeView />;
 
-  return <AppShell user={user} onLogout={() => setUser(null)}>{page}</AppShell>;
+  return <AppShell>{page}</AppShell>;
 }
