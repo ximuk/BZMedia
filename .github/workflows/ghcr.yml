@@ -37,8 +37,19 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "https://ghcr.io/token?service=ghcr.io&scope=repository:${GITHUB_REPOSITORY,,}:pull,push" \
-            | python3 -c "import sys,json; print('SCOPES:', json.load(sys.stdin).get('access'))"
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          repo = os.environ["GITHUB_REPOSITORY"].lower()
+          url = f"https://ghcr.io/token?service=ghcr.io&scope=repository:{repo}:pull,push"
+          req = urllib.request.Request(url, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"]})
+          try:
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  data = json.load(resp)
+                  print("SCOPES:", data.get("access"))
+          except urllib.error.HTTPError as e:
+              print("HTTP_ERROR:", e.code, e.read().decode("utf-8", "replace")[:500])
+              raise
+          PY
 
       - name: Build pinned runtime dependency image
         run: docker build --file ./runtime/Dockerfile --tag lux-runtime:trixie-jellyfin-ffmpeg7-v1 .
