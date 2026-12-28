@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { MarkIcon } from '../icons';
 import { navigate, parseRoute, useRoute } from '../router';
 
 const NAV_ITEMS = [
@@ -7,12 +8,10 @@ const NAV_ITEMS = [
   { key: '/favorites', label: '收藏', href: '/favorites' },
   { key: '/history', label: '历史', href: '/history' },
   { key: '/search', label: '搜索', href: '/search' },
-  { key: '/admin', label: '设置', href: '/admin/settings' },
 ];
 
 function isActive(key: string, path: string): boolean {
   if (key === '/library') return path === '/library' || path === '/library/:id';
-  if (key === '/admin') return path.startsWith('/admin');
   return path === key;
 }
 
@@ -50,18 +49,29 @@ export default function AppShell({ children }: { children: ReactNode }) {
   return (
     <div className="app-shell">
       <header className="bz-header">
-        <nav className="bz-navbar" aria-label="顶部导航">
-          {NAV_ITEMS.map((item) => {
-            const active = isActive(item.key, path);
-            return (
-              <a key={item.key} className={'bz-nav-item' + (active ? ' active' : '')}
-                 href={'#' + item.href} aria-current={active ? 'page' : undefined}
-                 onClick={(e) => { e.preventDefault(); navigate(item.href); }}>
-                {item.label}
-              </a>
-            );
-          })}
-        </nav>
+        <div className="bz-header-row">
+          <a className="bz-brand" href="#/" aria-label="BZMedia 首页"
+             onClick={(e) => { e.preventDefault(); navigate('/'); }}>
+            <span className="bz-logo-mark"><MarkIcon size={20} /></span>
+            <span className="bz-brand-name">BZMedia</span>
+          </a>
+          <nav className="bz-navbar" aria-label="顶部导航">
+            {NAV_ITEMS.map((item) => {
+              const active = isActive(item.key, path);
+              return (
+                <a key={item.key} className={'bz-nav-item' + (active ? ' active' : '')}
+                   href={'#' + item.href} aria-current={active ? 'page' : undefined}
+                   onClick={(e) => { e.preventDefault(); navigate(item.href); }}>
+                  {item.label}
+                </a>
+              );
+            })}
+          </nav>
+          <a className={'bz-account' + (adminActive ? ' active' : '')} href="#/admin/settings"
+             aria-current={adminActive ? 'page' : undefined}
+             onClick={(e) => { e.preventDefault(); navigate('/admin/settings'); }}>
+            账号设置</a>
+        </div>
       </header>
       <div className="app-main">
         {!adminActive && <div className="bz-pagebar"><h1>{meta.title}</h1><span className="tb-sub">{meta.sub}</span></div>}

@@ -1,9 +1,14 @@
 .app-shell { display: block; min-height: 100vh; }
 .bz-header { position: sticky; top: 0; z-index: 25; background: var(--surface-glass); border-bottom: 1px solid var(--line-strong); }
-.bz-navbar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: center; gap: 4px; min-height: var(--topbar-h); padding: 0 var(--space-6); }
-.bz-nav-item { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 6px; border-radius: var(--radius-sm); color: var(--text-secondary); text-decoration: none; font-size: var(--text-sm); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
-.bz-nav-item:hover { background: var(--surface-2); color: var(--text-primary); }
-.bz-nav-item.active { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.bz-header-row { display: flex; align-items: center; gap: var(--space-4); min-height: var(--topbar-h); padding: 0 var(--space-6); flex-wrap: nowrap; }
+.bz-brand { display: inline-flex; align-items: center; gap: var(--space-2); flex: none; color: var(--text-primary); text-decoration: none; white-space: nowrap; }
+.bz-logo-mark { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-sm); background: var(--bg-deep); border: 1px solid var(--line); color: var(--accent); }
+.bz-brand-name { font-size: var(--text-md); font-weight: 600; letter-spacing: -.02em; }
+.bz-navbar { display: flex; align-items: center; justify-content: center; gap: 2px; flex: 1; min-width: 0; }
+.bz-nav-item, .bz-account { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 var(--space-3); border-radius: var(--radius-sm); color: var(--text-secondary); text-decoration: none; font-size: var(--text-sm); white-space: nowrap; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.bz-account { flex: none; }
+.bz-nav-item:hover, .bz-account:hover { background: var(--surface-2); color: var(--text-primary); }
+.bz-nav-item.active, .bz-account.active { background: var(--accent-soft); color: var(--accent-strong); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
 .bz-pagebar { display: flex; align-items: baseline; gap: var(--space-3); max-width: var(--content-max); width: 100%; margin: 0 auto; padding: var(--space-5) var(--space-6) 0; }
 .bz-pagebar h1 { margin: 0; font-size: var(--text-lg); font-weight: 600; white-space: nowrap; }
 .bz-pagebar .tb-sub { color: var(--text-dim); font-size: var(--text-xs); }
@@ -73,12 +78,16 @@
 .bz-toast { position: fixed; right: var(--space-5); bottom: var(--space-5); z-index: 70; padding: var(--space-3) var(--space-5); border-radius: var(--radius-sm); background: var(--surface-1); border: 1px solid var(--line-strong); box-shadow: var(--shadow-md); font-size: var(--text-sm); }
 
 @media (max-width: 1000px) {
-  .bz-navbar { padding: 0 var(--space-3); gap: 2px; }
+  .bz-header-row { padding: 0 var(--space-3); gap: var(--space-2); }
+  .bz-navbar { gap: 0; }
+  .bz-nav-item, .bz-account { padding: 0 6px; }
   .bz-pagebar { padding: var(--space-4) var(--space-4) 0; }
   .admin-columns { grid-template-columns: 1fr; }
 }
 @media (max-width: 900px) {
-  .bz-navbar { min-height: 52px; }
+  .bz-header-row { min-height: 52px; }
+  .bz-logo-mark { width: 26px; height: 26px; }
+  .bz-brand-name, .bz-nav-item, .bz-account { font-size: var(--text-xs); }
   .bz-pagebar .tb-sub { display: none; }
   .admin-head { flex-direction: column; align-items: flex-start; }
 }
