@@ -1,0 +1,257 @@
+import { CheckCircle2, Download, PackageOpen, RefreshCw, Settings2, ShieldAlert, Terminal, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { AdminPlugin } from "../../../lib/api/types";
+import { LuxButton, LuxIconButton } from "../../../components/ui";
+import { EmbyMigrationPluginConfig } from "../EmbyMigrationPluginConfig";
+import { pluginCategoryLabel } from "./configHelpers";
+import { PluginConfigForm } from "./PluginConfigForm";
+import { PluginDiagnosticsDialog } from "./PluginDiagnosticsDialog";
+import { PluginPermissionApprovalDialog } from "./PluginPermissionApprovalDialog";
+
+let pluginDialogScrollLockCount = 0;
+let savedPluginDialogBodyOverflow: string | null = null;
+
+function lockPluginDialogBodyScroll() {
+  if (typeof document === "undefined") return;
+  if (pluginDialogScrollLockCount === 0) {
+    savedPluginDialogBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+  }
+  pluginDialogScrollLockCount += 1;
+}
+
+function unlockPluginDialogBodyScroll() {
+  if (typeof document === "undefined" || pluginDialogScrollLockCount === 0) return;
+  pluginDialogScrollLockCount -= 1;
+  if (pluginDialogScrollLockCount === 0) {
+    document.body.style.overflow = savedPluginDialogBodyOverflow ?? "";
+    savedPluginDialogBodyOverflow = null;
+  }
+}
+
+export function PluginCard({ plugin, installing, installedManagement, toggling, uninstalling, updating, onInstall, onToggleEnabled, onUninstall, onUpdate, onDismissPermissionError }: {
+  plugin: AdminPlugin;
+  installing: boolean;
+  installedManagement: boolean;
+  toggling: boolean;
+  uninstalling: boolean;
+  updating: boolean;
+  onInstall: () => void;
+  onToggleEnabled: (enabled: boolean, approveHostApi?: string[]) => Promise<unknown> | void;
+  onUninstall: () => void;
+  onUpdate: () => void;
+  onDismissPermissionError?: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [uninstallDialogOpen, setUninstallDialogOpen] = useState(false);
+  const [permissionDialogOpen, setPermissionDialogOpen] = useState(false);
+  const [permissionSubmitting, setPermissionSubmitting] = useState(false);
+  const [permissionError, setPermissionError] = useState<string | null>(null);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const uninstallCancelRef = useRef<HTMLButtonElement>(null);
+  const configTriggerRef = useRef<HTMLButtonElement>(null);
+  const uninstallTriggerRef = useRef<HTMLButtonElement>(null);
+  const diagnosticsTriggerRef = useRef<HTMLButtonElement>(null);
+  const enableSwitchRef = useRef<HTMLButtonElement>(null);
+  const isEmbyMigration = plugin.capabilities?.includes("migration.emby") === true;
+  const isNotification = plugin.category.trim().toUpperCase() === "NOTIFICATION" || plugin.capabilities?.includes("notification.send") === true;
+  const canConfigure = plugin.installed && plugin.configurable && !isNotification && plugin.configFields.length > 0;
+  const configDialogOpen = open && canConfigure;
+  const approvalSubmitting = toggling || permissionSubmitting;
+  const toggleBlockedByProvider = plugin.unavailableReason === "OTHER_IP_LOCATION_PLUGIN_INSTALLED";
+  const declaredHostApi = plugin.permissions?.hostApi ?? [];
+  const needsApproval = Boolean(plugin.requiresPermissionApproval && declaredHostApi.length > 0);
+  const closeDialog = useCallback(() => {
+    setOpen(false);
+    configTriggerRef.current?.focus();
+  }, []);
+  const closeUninstallDialog = useCallback(() => {
+    setUninstallDialogOpen(false);
+    uninstallTriggerRef.current?.focus();
+  }, []);
+  const closePermissionDialog = useCallback(() => {
+    if (approvalSubmitting) return;
+    setPermissionError(null);
+    setPermissionDialogOpen(false);
+    onDismissPermissionError?.();
+    enableSwitchRef.current?.focus();
+  }, [approvalSubmitting, onDismissPermissionError]);
+  const closeDiagnosticsDialog = useCallback(() => {
+    setDiagnosticsOpen(false);
+    diagnosticsTriggerRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!plugin.installed || uninstalling) {
+      setOpen(false);
+      setDiagnosticsOpen(false);
+      setPermissionDialogOpen(false);
+      setPermissionSubmitting(false);
+      setPermissionError(null);
+    }
+  }, [plugin.installed, uninstalling]);
+
+  useEffect(() => {
+    if (!configDialogOpen) return;
+    lockPluginDialogBodyScroll();
+    closeRef.current?.focus();
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        closeDialog();
+      }
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      unlockPluginDialogBodyScroll();
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [closeDialog, configDialogOpen]);
+
+  useEffect(() => {
+    if (!uninstallDialogOpen) return;
+    lockPluginDialogBodyScroll();
+    uninstallCancelRef.current?.focus();
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) {
+        event.preventDefault();
+        closeUninstallDialog();
+      }
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      unlockPluginDialogBodyScroll();
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [closeUninstallDialog, uninstallDialogOpen]);
+
+  useEffect(() => {
+    if (!permissionDialogOpen) return;
+    lockPluginDialogBodyScroll();
+    return () => unlockPluginDialogBodyScroll();
+  }, [permissionDialogOpen]);
+
+  useEffect(() => {
+    if (!diagnosticsOpen || !plugin.installed) return;
+    lockPluginDialogBodyScroll();
+    return () => unlockPluginDialogBodyScroll();
+  }, [diagnosticsOpen, plugin.installed]);
+
+  const portalTarget = typeof document !== "undefined" ? document.body : null;
+
+  return (
+    <article className="lux-admin-plugin-card">
+      <div className="lux-admin-plugin-icon" aria-hidden="true"><PackageOpen size={22} /></div>
+      <div className="lux-admin-plugin-content">
+        <div className="lux-admin-plugin-heading-line">
+          <h2>{plugin.name}</h2>
+          <div className="lux-admin-plugin-meta" aria-label="插件版本和分类">
+            <span className="lux-admin-plugin-version">{plugin.version ? `v${plugin.version}` : "版本未知"}{plugin.latestVersion && plugin.latestVersion !== plugin.version ? ` · 最新 v${plugin.latestVersion}` : ""}</span>
+            <span className="lux-admin-plugin-category">{pluginCategoryLabel(plugin.category)}</span>
+            {plugin.apiVersion && plugin.apiVersion >= 2 ? <span className="lux-admin-plugin-api-badge">v{plugin.apiVersion}</span> : null}
+            {needsApproval ? <span className="lux-admin-plugin-approval-badge"><ShieldAlert size={11} aria-hidden="true" /> 待确认权限</span> : null}
+          </div>
+        </div>
+        <p title={plugin.description}>{plugin.description}</p>
+      </div>
+      <div className="lux-admin-plugin-actions">
+        {installedManagement && plugin.installed ? (
+          <>
+            {plugin.updateAvailable ? <LuxButton tone="secondary" className="lux-admin-plugin-update-button" type="button" aria-label={`更新插件 ${plugin.name}`} disabled={updating || uninstalling} onClick={onUpdate}><RefreshCw size={14} /> {updating ? "更新中…" : "更新插件"}</LuxButton> : null}
+            <button
+              ref={enableSwitchRef}
+              className={`lux-admin-plugin-enable-switch${plugin.enabled ? " is-enabled" : ""}`}
+              type="button"
+              role="switch"
+              aria-checked={plugin.enabled}
+              aria-label={toggleBlockedByProvider ? `由其他插件停用 ${plugin.name}` : `${plugin.enabled ? "禁用" : "启用"} ${plugin.name}`}
+              disabled={toggling || uninstalling || toggleBlockedByProvider}
+              onClick={() => {
+                if (!plugin.enabled && needsApproval) {
+                  setPermissionError(null);
+                  setPermissionDialogOpen(true);
+                } else {
+                  void onToggleEnabled(!plugin.enabled);
+                }
+              }}
+            >
+              <span className="lux-admin-plugin-enable-switch-track" aria-hidden="true"><span /></span>
+              <span>{plugin.enabled ? "已启用" : "已禁用"}</span>
+            </button>
+            <button ref={diagnosticsTriggerRef} className="lux-admin-plugin-config-button" type="button" aria-label={`查看 ${plugin.name} 日志`} onClick={() => setDiagnosticsOpen(true)}><Terminal size={14} /> 日志</button>
+            <button ref={uninstallTriggerRef} className="lux-admin-plugin-uninstall-button" type="button" aria-label={`卸载 ${plugin.name}`} disabled={uninstalling} onClick={() => setUninstallDialogOpen(true)}><Trash2 size={14} /> 卸载</button>
+          </>
+        ) : plugin.installed ? (
+          <>{plugin.updateAvailable ? <LuxButton tone="secondary" className="lux-admin-plugin-update-button" type="button" aria-label={`更新插件 ${plugin.name}`} disabled={updating} onClick={onUpdate}><RefreshCw size={14} /> {updating ? "更新中…" : "更新插件"}</LuxButton> : <span className="lux-admin-plugin-install-status is-installed" role="status" aria-label="插件状态：已安装"><CheckCircle2 size={15} /> 已安装</span>}</>
+        ) : (
+          <button className="lux-admin-plugin-install-status is-install" type="button" aria-label={`安装 ${plugin.name}`} disabled={installing} onClick={onInstall}><Download size={15} /> {installing ? "安装中…" : "安装"}</button>
+        )}
+        {canConfigure ? <button ref={configTriggerRef} className="lux-admin-plugin-config-button" type="button" aria-label={`配置 ${plugin.name}`} onClick={() => setOpen(true)}><Settings2 size={15} /> 配置</button> : null}
+      </div>
+      {configDialogOpen && portalTarget ? createPortal(
+        <div className="lux-admin-plugin-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeDialog(); }}>
+          <section className={`lux-admin-plugin-dialog${isEmbyMigration ? " lux-admin-plugin-migration-dialog" : ""}`} role="dialog" aria-modal="true" aria-labelledby={`plugin-config-title-${plugin.id}`}>
+            <div className="lux-admin-plugin-dialog-heading">
+              <div><h2 id={`plugin-config-title-${plugin.id}`}>{plugin.name}</h2></div>
+              <LuxIconButton className="lux-admin-plugin-dialog-close" ref={closeRef} type="button" aria-label={`关闭 ${plugin.name}配置`} onClick={closeDialog}><X size={17} /></LuxIconButton>
+            </div>
+            {isEmbyMigration ? <EmbyMigrationPluginConfig plugin={plugin} /> : <PluginConfigForm key={plugin.id} plugin={plugin} onClose={closeDialog} />}
+          </section>
+        </div>,
+        portalTarget,
+      ) : null}
+      {uninstallDialogOpen && portalTarget ? createPortal(
+        <div className="lux-admin-plugin-dialog-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeUninstallDialog(); }}>
+          <section className="lux-admin-plugin-dialog lux-admin-plugin-uninstall-dialog" role="alertdialog" aria-modal="true" aria-labelledby={`plugin-uninstall-title-${plugin.id}`}>
+            <div className="lux-admin-plugin-dialog-heading">
+              <div><h2 id={`plugin-uninstall-title-${plugin.id}`}>卸载插件</h2><p className="lux-admin-plugin-dialog-copy">确定要卸载 {plugin.name}吗？这会停止插件并移除已安装的插件包。</p></div>
+            </div>
+            <div className="lux-admin-plugin-dialog-actions">
+              <LuxButton tone="secondary" ref={uninstallCancelRef} type="button" onClick={closeUninstallDialog}>取消</LuxButton>
+              <LuxButton tone="danger" className="lux-admin-plugin-uninstall-confirm" type="button" aria-label={`确认卸载 ${plugin.name}`} disabled={uninstalling} onClick={() => { setUninstallDialogOpen(false); setOpen(false); setDiagnosticsOpen(false); setPermissionDialogOpen(false); setPermissionError(null); onUninstall(); }}>{uninstalling ? "卸载中…" : "确认卸载"}</LuxButton>
+            </div>
+          </section>
+        </div>,
+        portalTarget,
+      ) : null}
+      {permissionDialogOpen && portalTarget ? createPortal(
+        <PluginPermissionApprovalDialog
+          plugin={plugin}
+          submitting={approvalSubmitting}
+          error={permissionError}
+          onCancel={closePermissionDialog}
+          onApprove={(approvedHostApi) => {
+            if (approvalSubmitting) return;
+            setPermissionError(null);
+            const result = onToggleEnabled(true, approvedHostApi);
+            if (result && typeof (result as Promise<unknown>).then === "function") {
+              setPermissionSubmitting(true);
+              void (result as Promise<unknown>).then(
+                () => {
+                  setPermissionSubmitting(false);
+                  setPermissionDialogOpen(false);
+                },
+                (error: unknown) => {
+                  setPermissionSubmitting(false);
+                  setPermissionError(error instanceof Error ? error.message : "启用插件失败");
+                },
+              );
+            } else {
+              setPermissionDialogOpen(false);
+            }
+          }}
+        />,
+        portalTarget,
+      ) : null}
+      {diagnosticsOpen && plugin.installed && portalTarget ? createPortal(
+        <PluginDiagnosticsDialog
+          plugin={plugin}
+          onClose={closeDiagnosticsDialog}
+        />,
+        portalTarget,
+      ) : null}
+    </article>
+  );
+}

@@ -1,0 +1,8 @@
+/* Admin console domain stylesheets, imported in cascade order. */
+@import "./styles/01-emby-migration-and-bento.css";
+@import "./styles/02-dashboard-and-libraries.css";
+@import "./styles/03-admin-shell-and-users.css";
+@import "./styles/04-admin-light-theme.css";
+@import "./styles/05-operations-and-logs.css";
+@import "./styles/06-plans-and-mobile-shell.css";
+@import "./styles/07-apple-settings-surface.css";

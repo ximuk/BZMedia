@@ -1,0 +1,307 @@
+use super::*;
+
+impl PluginService {
+    pub fn new(database: Database, config_dir: PathBuf) -> Self {
+        Self::new_with_proxy(database, config_dir, None)
+    }
+
+    pub fn new_with_proxy(
+        database: Database,
+        config_dir: PathBuf,
+        proxy_url: Option<String>,
+    ) -> Self {
+        let service = Self::build_with_proxy(database, config_dir, proxy_url);
+        service.start_login_background_refresh_worker();
+        service
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_without_login_background_worker_for_test(
+        database: Database,
+        config_dir: PathBuf,
+    ) -> Self {
+        // Query-count fixtures isolate the requested operation from the
+        // periodic worker's unrelated initial login-background SELECT.
+        Self::build_with_proxy(database, config_dir, None)
+    }
+
+    /// Overrides the deadline used for danmaku plugin RPCs.
+    ///
+    /// Production keeps the supervisor default (the same deadline `danmaku.match` always used).
+    /// A shorter deadline lets tests cover the timeout path without sleeping for 30 s.
+    pub fn with_danmaku_call_timeout(mut self, timeout: Duration) -> Self {
+        self.danmaku_call_timeout = timeout;
+        self
+    }
+
+    pub(super) fn build_with_proxy(
+        database: Database,
+        config_dir: PathBuf,
+        proxy_url: Option<String>,
+    ) -> Self {
+        let catalog = Arc::new(RwLock::new(Arc::new(PluginCatalog::discover(
+            &config_dir.join("plugins"),
+        ))));
+        let runtime_cache = Arc::new(RwLock::new(PluginRuntimeCache::default()));
+        let task_tracker = Arc::new(host_api::PluginTaskTracker::default());
+        let host_api_handler = Arc::new(host_api::PluginHostApiHandler::new(
+            database.clone(),
+            catalog.clone(),
+            task_tracker.clone(),
+            runtime_cache.clone(),
+        ));
+        let proxy_bypass = crate::application::settings::read_plugin_proxy_bypass(&config_dir);
+        let supervisor = PluginSupervisor::new_with_shared_catalog(catalog.clone())
+            .with_config_dir(config_dir.clone())
+            .with_network_proxy_url(proxy_url.clone())
+            .with_proxy_bypass(proxy_bypass)
+            .with_host_rpc_handler(host_api_handler);
+        let danmaku_call_timeout = Duration::from_secs(60).max(supervisor.call_timeout());
+        let store = PluginStore::new(config_dir.clone(), proxy_url).ok();
+        Self {
+            database,
+            config_dir: config_dir.clone(),
+            catalog,
+            runtime_cache,
+            catalog_refresh_lock: Arc::new(Mutex::new(())),
+            scraper_client_revision: Arc::new(AtomicU64::new(0)),
+            dynamic_plugin_config_update_lock: Arc::new(Mutex::new(())),
+            supervisor,
+            store,
+            provider_cache: ProviderResponseCache::new(Some(
+                config_dir.join("metadata/provider-responses.json"),
+            )),
+            login_background_refresh_notify: Arc::new(Notify::new()),
+            login_background_refresh_worker:
+                crate::application::background_loop::BackgroundLoopHandle::empty(),
+            login_background_refresh_failures: Arc::new(Mutex::new(HashMap::new())),
+            login_background_asset_upload_lock: Arc::new(Mutex::new(())),
+            danmaku_call_timeout,
+            task_tracker,
+            event_dispatch_semaphore: Arc::new(Semaphore::new(8)),
+        }
+    }
+
+    pub(crate) fn provider_cache(&self) -> ProviderResponseCache {
+        self.provider_cache.clone()
+    }
+
+    pub(crate) fn scraper_client_revision(&self) -> u64 {
+        self.scraper_client_revision.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn invalidate_scraper_client_cache(&self) {
+        self.scraper_client_revision.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// Stops the login-background refresh loop and gracefully shuts down all running plugin
+    /// processes so shutdown / online restart never leaves orphan child processes mid-request.
+    pub(crate) async fn shutdown(&self) {
+        self.login_background_refresh_worker.shutdown().await;
+        self.supervisor.stop_all().await;
+    }
+
+    pub async fn restart(&self, plugin_id: &str) {
+        let catalog = self.catalog_snapshot().await;
+        let plugin_id = self.canonical_plugin_id(plugin_id, &catalog);
+        self.supervisor.stop(&plugin_id).await;
+        // A config save clears the cache before the process is replaced. The old process can still
+        // answer during that window, so clear again after it has stopped; otherwise that response
+        // stays cached under the new generation until the TTL expires.
+        self.provider_cache.clear_provider(&plugin_id).await;
+    }
+
+    pub async fn stop_all(&self) {
+        self.supervisor.stop_all().await;
+    }
+
+    pub(super) async fn catalog_snapshot(&self) -> Arc<PluginCatalog> {
+        Arc::clone(&*self.catalog.read().await)
+    }
+
+    pub(super) async fn invalidate_installation_cache(&self, plugin_id: Option<&str>) {
+        self.runtime_cache
+            .write()
+            .await
+            .invalidate_installation_and_grants(plugin_id);
+    }
+
+    pub(super) async fn invalidate_config_cache(&self, plugin_id: Option<&str>) {
+        self.runtime_cache
+            .write()
+            .await
+            .invalidate_config(plugin_id);
+    }
+
+    pub(super) async fn invalidate_all_runtime_caches(&self) {
+        self.runtime_cache.write().await.invalidate_all();
+    }
+
+    pub(super) async fn cached_installation_status(
+        &self,
+        plugin_id: &str,
+    ) -> Result<Option<bool>, PluginServiceError> {
+        let observed_generation = {
+            let cache = self.runtime_cache.read().await;
+            if let Some(status) = cache.get_installation_status(plugin_id) {
+                return Ok(status);
+            }
+            cache.installation_generation
+        };
+        let status = self.database.plugin_installation_status(plugin_id).await?;
+        let mut cache = self.runtime_cache.write().await;
+        cache.insert_installation_status(plugin_id.to_owned(), status, observed_generation);
+        Ok(status)
+    }
+
+    pub(super) async fn cached_installation_statuses(
+        &self,
+        plugin_ids: &[String],
+    ) -> Result<HashMap<String, bool>, PluginServiceError> {
+        if plugin_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut result = HashMap::with_capacity(plugin_ids.len());
+        let mut missing = Vec::new();
+        let observed_generation = {
+            let cache = self.runtime_cache.read().await;
+            for plugin_id in plugin_ids {
+                match cache.get_installation_status(plugin_id) {
+                    Some(Some(enabled)) => {
+                        result.insert(plugin_id.clone(), enabled);
+                    }
+                    Some(None) => {}
+                    None => {
+                        if !missing.contains(plugin_id) {
+                            missing.push(plugin_id.clone());
+                        }
+                    }
+                }
+            }
+            cache.installation_generation
+        };
+        if missing.is_empty() {
+            return Ok(result);
+        }
+        let fetched = self
+            .database
+            .list_plugin_installation_statuses_by_ids(&missing)
+            .await?;
+        for (plugin_id, enabled) in &fetched {
+            result.insert(plugin_id.clone(), *enabled);
+        }
+        let mut cache = self.runtime_cache.write().await;
+        if cache.installation_generation == observed_generation {
+            for plugin_id in missing {
+                let status = fetched.get(&plugin_id).copied();
+                cache.insert_installation_status(plugin_id, status, observed_generation);
+            }
+        }
+        Ok(result)
+    }
+
+    pub(super) async fn cached_granted_host_api(
+        &self,
+        plugin_id: &str,
+    ) -> Result<Arc<[String]>, PluginServiceError> {
+        let observed_generation = {
+            let cache = self.runtime_cache.read().await;
+            match cache.get_granted_host_api(plugin_id) {
+                Ok(grants) => return Ok(grants),
+                Err(generation) => generation,
+            }
+        };
+        let grants = self.database.plugin_granted_host_api(plugin_id).await?;
+        let shared: Arc<[String]> = Arc::from(grants);
+        let mut cache = self.runtime_cache.write().await;
+        cache.insert_granted_host_api(
+            plugin_id.to_owned(),
+            Arc::clone(&shared),
+            observed_generation,
+        );
+        Ok(shared)
+    }
+
+    /// Returns `true` if at least one installed and enabled v2 plugin subscribes to `event_type`.
+    ///
+    /// Short-circuits in O(1) without touching the database whenever no discovered v2 plugin
+    /// declares `events.subscribe` for `event_type`.
+    pub(crate) async fn has_event_subscribers(&self, event_type: &str) -> bool {
+        let catalog = self.catalog_snapshot().await;
+        if !catalog.has_any_event_subscriber(event_type) {
+            return false;
+        }
+        let subscriber_ids = catalog.event_subscriber_ids(event_type);
+        match self.cached_installation_statuses(subscriber_ids).await {
+            Ok(statuses) => subscriber_ids
+                .iter()
+                .any(|plugin_id| statuses.get(plugin_id).copied() == Some(true)),
+            Err(_) => true,
+        }
+    }
+
+    pub(super) async fn plugin_state(
+        &self,
+        plugin_id: &str,
+    ) -> Result<(bool, bool), PluginServiceError> {
+        let status = self.cached_installation_status(plugin_id).await?;
+        Ok((status.is_some(), status == Some(true)))
+    }
+
+    /// Whether a background task may call this plugin right now.
+    ///
+    /// A stopped or disabled plugin is not an error for a scheduler, so callers get `false`
+    /// instead of a service error and can report a precondition failure.
+    pub async fn plugin_installed_and_enabled(
+        &self,
+        plugin_id: &str,
+    ) -> Result<bool, PluginServiceError> {
+        let (installed, enabled) = self.plugin_state(plugin_id).await?;
+        Ok(installed && enabled)
+    }
+
+    pub(super) fn ensure_known_plugin(
+        &self,
+        plugin_id: &str,
+        catalog: &PluginCatalog,
+    ) -> Result<(), PluginServiceError> {
+        if catalog.get(plugin_id).is_some() {
+            Ok(())
+        } else {
+            Err(PluginServiceError::UnknownPlugin(plugin_id.to_owned()))
+        }
+    }
+
+    pub(super) fn canonical_plugin_id(&self, plugin_id: &str, catalog: &PluginCatalog) -> String {
+        let plugin_id = plugin_id.trim();
+        if plugin_id == MEDIA_INFO_LEGACY_PLUGIN_ID {
+            MEDIA_INFO_PLUGIN_ID.to_owned()
+        } else if catalog.get(plugin_id).is_some() {
+            plugin_id.to_owned()
+        } else if let Some(plugin) = catalog.get_by_alias(plugin_id) {
+            plugin.manifest.id.clone()
+        } else if let Some(plugin) = catalog.get_by_provider_key(plugin_id) {
+            plugin.manifest.id.clone()
+        } else {
+            plugin_id.to_owned()
+        }
+    }
+}
+
+pub(super) async fn discover_plugin_catalog(
+    plugin_dir: PathBuf,
+    preferred_plugin: Option<(String, String)>,
+) -> Result<PluginCatalog, PluginServiceError> {
+    tokio::task::spawn_blocking(move || match preferred_plugin {
+        Some((plugin_id, plugin_version)) => {
+            PluginCatalog::discover_prefer(&plugin_dir, &plugin_id, &plugin_version)
+        }
+        None => PluginCatalog::discover(&plugin_dir),
+    })
+    .await
+    .map_err(|error| {
+        PluginServiceError::ConfigIo(io::Error::other(format!(
+            "plugin discovery task failed: {error}"
+        )))
+    })
+}

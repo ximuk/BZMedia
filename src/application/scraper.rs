@@ -1,0 +1,2098 @@
+use std::{
+    collections::{BTreeMap, HashMap},
+    fmt,
+    future::Future,
+    pin::Pin,
+    sync::Arc,
+    time::Instant,
+};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tokio::{
+    sync::{OnceCell, RwLock},
+    time::{Duration, sleep},
+};
+
+use crate::{
+    application::provider_cache::{CacheLookup, ProviderResponseCache, cache_key, ttl_for_method},
+    application::{
+        plugin_protocol::{
+            METADATA_BUNDLE_CAPABILITY, METADATA_CREDITS_CAPABILITY,
+            METADATA_EXTERNAL_IDS_CAPABILITY, METADATA_GET_CAPABILITY, METADATA_IMAGES_CAPABILITY,
+            METADATA_SEARCH_CAPABILITY, METADATA_TRAILERS_CAPABILITY,
+        },
+        plugins::{PluginService, PluginServiceError},
+    },
+    library::LibraryScraperRole,
+    observability::resources::ResourceMetrics,
+    storage::{Database, StorageError, StoredLibraryScraper},
+};
+
+const SCRAPER_MAX_RETRIES: u32 = 2;
+const SCRAPER_RETRY_DELAY: Duration = Duration::from_millis(300);
+
+/// Stable item types understood by the scraper RPC contract.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub enum ScraperItemType {
+    Movie,
+    Series,
+    Season,
+    Episode,
+    Person,
+    BoxSet,
+}
+
+impl ScraperItemType {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Movie => "Movie",
+            Self::Series => "Series",
+            Self::Season => "Season",
+            Self::Episode => "Episode",
+            Self::Person => "Person",
+            Self::BoxSet => "BoxSet",
+        }
+    }
+}
+
+pub type ScraperFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Provider-neutral adapter contract used by application services.
+///
+/// Concrete providers own their endpoint models and implement this contract
+/// in their adapter module. The application layer only sees the scraper
+/// request/response models defined in this module.
+pub trait ScraperAdapter: Send + Sync {
+    fn provider_key(&self) -> &str;
+
+    fn plugin_id(&self) -> Option<&str> {
+        None
+    }
+
+    fn search(
+        &self,
+        request: ScraperSearchRequest,
+    ) -> ScraperFuture<'_, Result<ScraperSearchResponse, ScraperError>>;
+
+    fn get(
+        &self,
+        request: ScraperGetRequest,
+    ) -> ScraperFuture<'_, Result<ScraperMetadata, ScraperError>>;
+
+    fn bundle(
+        &self,
+        request: ScraperGetRequest,
+    ) -> ScraperFuture<'_, Result<ScraperMetadataBundle, ScraperError>>;
+
+    fn images(
+        &self,
+        request: ScraperImageRequest,
+    ) -> ScraperFuture<'_, Result<ScraperImagesResponse, ScraperError>>;
+
+    fn credits(
+        &self,
+        request: ScraperGetRequest,
+    ) -> ScraperFuture<'_, Result<ScraperCreditsResponse, ScraperError>>;
+
+    fn external_ids(
+        &self,
+        request: ScraperGetRequest,
+    ) -> ScraperFuture<'_, Result<ScraperExternalIdsResponse, ScraperError>>;
+
+    fn trailers(
+        &self,
+        request: ScraperGetRequest,
+    ) -> ScraperFuture<'_, Result<ScraperTrailersResponse, ScraperError>>;
+
+    fn with_resource_metrics(&self, _resources: ResourceMetrics) {}
+
+    fn clear_response_cache(&self) -> ScraperFuture<'_, ()> {
+        Box::pin(std::future::ready(()))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct UnconfiguredScraper;
+
+impl UnconfiguredScraper {
+    fn unavailable<T: Send + 'static>(
+        method: &'static str,
+    ) -> ScraperFuture<'static, Result<T, ScraperError>> {
+        Box::pin(std::future::ready(Err(
+            ScraperError::UnsupportedCapability(method.to_owned()),
+        )))
+    }
+}
+
+impl ScraperAdapter for UnconfiguredScraper {
+    fn provider_key(&self) -> &str {
+        ""
+    }
+
+    fn search(
+        &self,
+        _request: ScraperSearchRequest,
+    ) -> ScraperFuture<'_, Result<ScraperSearchResponse, ScraperError>> {
+        Self::unavailable(METADATA_SEARCH_CAPABILITY)
+    }
+
+    fn get(
+        &self,
+        _request: ScraperGetRequest,
+    ) -> ScraperFuture<'_, Result<ScraperMetadata, ScraperError>> {
+        Self::unavailable(METADATA_GET_CAPABILITY)
+    }
+
+    fn bundle(
+        &self,
+        _request: ScraperGetRequest,
+    ) -> ScraperFuture<'_, Result<ScraperMetadataBundle, ScraperError>> {
+        Self::unavailable(METADATA_BUNDLE_CAPABILITY)
+    }
+
+    fn images(
+        &self,
+        _request: ScraperImageRequest,
+    ) -> ScraperFuture<'_, Result<ScraperImagesResponse, ScraperError>> {
+        Self::unavailable(METADATA_IMAGES_CAPABILITY)
+    }
+
+    fn credits(
+        &self,
+        _request: ScraperGetRequest,
+    ) -> ScraperFuture<'_, Result<ScraperCreditsResponse, ScraperError>> {
+        Self::unavailable(METADATA_CREDITS_CAPABILITY)
+    }
+
+    fn external_ids(
+        &self,
+        _request: ScraperGetRequest,
+    ) -> ScraperFuture<'_, Result<ScraperExternalIdsResponse, ScraperError>> {
+        Self::unavailable(METADATA_EXTERNAL_IDS_CAPABILITY)
+    }
+
+    fn trailers(
+        &self,
+        _request: ScraperGetRequest,
+    ) -> ScraperFuture<'_, Result<ScraperTrailersResponse, ScraperError>> {
+        Self::unavailable(METADATA_TRAILERS_CAPABILITY)
+    }
+}
+
+/// Provider-neutral handle shared by metadata application services.
+#[derive(Clone)]
+pub enum ScraperProvider {
+    Adapter(Arc<dyn ScraperAdapter>),
+    Generic(Box<ScraperPluginClient>),
+}
+
+impl ScraperProvider {
+    pub fn unconfigured() -> Self {
+        Self::from_adapter(UnconfiguredScraper)
+    }
+
+    pub fn from_adapter<A>(adapter: A) -> Self
+    where
+        A: ScraperAdapter + 'static,
+    {
+        Self::Adapter(Arc::new(adapter))
+    }
+
+    pub fn from_scraper(client: ScraperPluginClient) -> Self {
+        Self::Generic(Box::new(client))
+    }
+
+    pub fn plugin_id(&self) -> Option<&str> {
+        match self {
+            Self::Adapter(adapter) => adapter.plugin_id(),
+            Self::Generic(client) => Some(client.plugin_id()),
+        }
+    }
+
+    pub fn provider_key(&self) -> &str {
+        match self {
+            Self::Adapter(adapter) => adapter.provider_key(),
+            Self::Generic(client) => client.provider_key(),
+        }
+    }
+
+    pub fn matches_scraper_id(&self, selected_scraper: &str) -> bool {
+        match self {
+            Self::Adapter(adapter) => scraper_id_matches_provider(
+                selected_scraper,
+                adapter.plugin_id(),
+                adapter.provider_key(),
+                &[],
+            ),
+            Self::Generic(client) => client.matches_scraper_id(selected_scraper),
+        }
+    }
+
+    pub fn supports_item_type(&self, item_type: &str) -> bool {
+        match self {
+            Self::Adapter(_) => true,
+            Self::Generic(client) => client.supports_item_type(item_type),
+        }
+    }
+
+    pub(crate) fn with_resource_metrics(self, resources: ResourceMetrics) -> Self {
+        match self {
+            Self::Adapter(adapter) => {
+                adapter.with_resource_metrics(resources);
+                Self::Adapter(adapter)
+            }
+            Self::Generic(client) => {
+                Self::Generic(Box::new((*client).with_resource_metrics(resources)))
+            }
+        }
+    }
+
+    pub fn selected_provider_entry<'a>(
+        &self,
+        result: &'a ScraperSearchResult,
+    ) -> Option<(&'a str, &'a str)> {
+        result.selected_provider_entry(self.provider_key())
+    }
+
+    pub async fn search_generic(
+        &self,
+        request: ScraperSearchRequest,
+    ) -> Result<ScraperSearchResponse, ScraperError> {
+        match self {
+            Self::Adapter(adapter) => adapter.search(request).await,
+            Self::Generic(client) => client.search(request).await,
+        }
+    }
+
+    pub async fn get_generic(
+        &self,
+        request: ScraperGetRequest,
+    ) -> Result<ScraperMetadata, ScraperError> {
+        match self {
+            Self::Adapter(adapter) => adapter.get(request).await,
+            Self::Generic(client) => client.get(request).await,
+        }
+    }
+
+    pub async fn bundle_generic(
+        &self,
+        request: ScraperGetRequest,
+    ) -> Result<ScraperMetadataBundle, ScraperError> {
+        match self {
+            Self::Adapter(adapter) => adapter.bundle(request).await,
+            Self::Generic(client) => client.bundle(request).await,
+        }
+    }
+
+    pub async fn images_generic(
+        &self,
+        request: ScraperImageRequest,
+    ) -> Result<ScraperImagesResponse, ScraperError> {
+        match self {
+            Self::Adapter(adapter) => adapter.images(request).await,
+            Self::Generic(client) => client.images(request).await,
+        }
+    }
+
+    pub async fn credits_generic(
+        &self,
+        request: ScraperGetRequest,
+    ) -> Result<ScraperCreditsResponse, ScraperError> {
+        match self {
+            Self::Adapter(adapter) => adapter.credits(request).await,
+            Self::Generic(client) => client.credits(request).await,
+        }
+    }
+
+    pub async fn external_ids_generic(
+        &self,
+        request: ScraperGetRequest,
+    ) -> Result<ScraperExternalIdsResponse, ScraperError> {
+        match self {
+            Self::Adapter(adapter) => adapter.external_ids(request).await,
+            Self::Generic(client) => client.external_ids(request).await,
+        }
+    }
+
+    pub async fn trailers_generic(
+        &self,
+        request: ScraperGetRequest,
+    ) -> Result<ScraperTrailersResponse, ScraperError> {
+        match self {
+            Self::Adapter(adapter) => adapter.trailers(request).await,
+            Self::Generic(client) => client.trailers(request).await,
+        }
+    }
+
+    pub(crate) async fn clear_response_cache(&self) {
+        match self {
+            Self::Adapter(adapter) => adapter.clear_response_cache().await,
+            Self::Generic(client) => client.clear_response_cache().await,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScraperSearchRequest {
+    pub item_type: ScraperItemType,
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub year: Option<i32>,
+    pub language: String,
+}
+
+impl ScraperSearchRequest {
+    pub fn new(
+        item_type: ScraperItemType,
+        name: impl Into<String>,
+        year: Option<i32>,
+        language: impl Into<String>,
+    ) -> Self {
+        Self {
+            item_type,
+            name: name.into(),
+            year,
+            language: language.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScraperGetRequest {
+    pub item_type: ScraperItemType,
+    pub provider_id: String,
+    pub language: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub season_number: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub episode_number: Option<i32>,
+}
+
+impl ScraperGetRequest {
+    pub fn new(
+        item_type: ScraperItemType,
+        provider_id: impl Into<String>,
+        language: impl Into<String>,
+    ) -> Self {
+        Self {
+            item_type,
+            provider_id: provider_id.into(),
+            language: language.into(),
+            season_number: None,
+            episode_number: None,
+        }
+    }
+
+    pub fn for_season(
+        provider_id: impl Into<String>,
+        season_number: i32,
+        language: impl Into<String>,
+    ) -> Self {
+        Self {
+            item_type: ScraperItemType::Season,
+            provider_id: provider_id.into(),
+            language: language.into(),
+            season_number: Some(season_number),
+            episode_number: None,
+        }
+    }
+
+    pub fn for_episode(
+        provider_id: impl Into<String>,
+        season_number: i32,
+        episode_number: i32,
+        language: impl Into<String>,
+    ) -> Self {
+        Self {
+            item_type: ScraperItemType::Episode,
+            provider_id: provider_id.into(),
+            language: language.into(),
+            season_number: Some(season_number),
+            episode_number: Some(episode_number),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScraperImageRequest {
+    pub item_type: ScraperItemType,
+    pub provider_id: String,
+    pub language: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub original_language: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub season_number: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub episode_number: Option<i32>,
+}
+
+impl ScraperImageRequest {
+    pub fn new(
+        item_type: ScraperItemType,
+        provider_id: impl Into<String>,
+        language: impl Into<String>,
+    ) -> Self {
+        Self {
+            item_type,
+            provider_id: provider_id.into(),
+            language: language.into(),
+            original_language: None,
+            season_number: None,
+            episode_number: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct ScraperSearchResponse {
+    #[serde(default)]
+    pub items: Vec<ScraperSearchResult>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct ScraperSearchResult {
+    #[serde(rename = "Type", alias = "type", default)]
+    pub item_type: Option<String>,
+    #[serde(rename = "Name", alias = "name", default)]
+    pub title: Option<String>,
+    #[serde(rename = "OriginalTitle", alias = "originalTitle", default)]
+    pub original_title: Option<String>,
+    #[serde(rename = "Overview", alias = "overview", default)]
+    pub overview: Option<String>,
+    #[serde(rename = "ProductionYear", alias = "productionYear", default)]
+    pub production_year: Option<i32>,
+    #[serde(
+        rename = "Rating",
+        alias = "rating",
+        alias = "VoteAverage",
+        alias = "voteAverage",
+        default
+    )]
+    pub rating: Option<f64>,
+    #[serde(rename = "PremiereDate", alias = "premiereDate", default)]
+    pub premiere_date: Option<String>,
+    #[serde(rename = "OriginalLanguage", alias = "originalLanguage", default)]
+    pub original_language: Option<String>,
+    #[serde(rename = "ProviderIds", alias = "providerIds", default)]
+    pub provider_ids: BTreeMap<String, String>,
+    #[serde(rename = "SearchProviderName", alias = "searchProviderName", default)]
+    pub provider_name: Option<String>,
+    #[serde(rename = "ImageUrl", alias = "imageUrl", default)]
+    pub image_url: Option<String>,
+    #[serde(rename = "BackdropImageUrl", alias = "backdropImageUrl", default)]
+    pub backdrop_image_url: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use super::{
+        PluginServiceError, ScraperError, ScraperFailureCause, ScraperPluginClient,
+        ScraperResolver, ScraperSearchResult, declares_metadata_search, decode_bundle_response,
+        decode_bundle_response_ref, decode_credits_response, decode_credits_response_ref,
+        decode_images_response, decode_images_response_ref, decode_metadata_response,
+        decode_metadata_response_ref, decode_search_response, decode_search_response_ref,
+        deserialize_value_ref, metadata_capability_for_method, provider_id_for_key,
+        provider_key_from_plugin_id, retryable_scraper_error, scraper_id_matches_provider,
+    };
+    use crate::application::plugin_runtime::PluginRuntimeError;
+    use crate::{application::plugins::PluginService, config::Config, storage::Database};
+    use serde_json::json;
+    use tokio::sync::OnceCell;
+
+    #[test]
+    fn scraper_failure_cause_names_the_real_reason_without_plugin_text() {
+        let reported = |code: &str| {
+            ScraperError::Plugin(PluginServiceError::Runtime(PluginRuntimeError::Plugin {
+                code: code.to_owned(),
+                message: "https://api.example/3/search?api_key=secret".to_owned(),
+            }))
+        };
+        let cases = vec![
+            (
+                ScraperError::Provider("upstream failed".to_owned()),
+                ScraperFailureCause::ProviderFailed,
+                "PROVIDER_ERROR",
+            ),
+            (
+                ScraperError::UnsupportedCapability("metadata.search".to_owned()),
+                ScraperFailureCause::UnsupportedCapability,
+                "UNSUPPORTED_CAPABILITY",
+            ),
+            (
+                ScraperError::InvalidResponse("bad body".to_owned()),
+                ScraperFailureCause::InvalidResponse,
+                "SCRAPER_INVALID_RESPONSE",
+            ),
+            (
+                ScraperError::Plugin(PluginServiceError::UnknownPlugin("org.lux.tmdb".to_owned())),
+                ScraperFailureCause::PluginNotInstalled,
+                "PLUGIN_UNKNOWN",
+            ),
+            (
+                ScraperError::Plugin(PluginServiceError::Unavailable("org.lux.tmdb".to_owned())),
+                ScraperFailureCause::PluginDisabled,
+                "PLUGIN_UNAVAILABLE",
+            ),
+            (
+                ScraperError::Plugin(PluginServiceError::InvalidConfig),
+                ScraperFailureCause::PluginConfigInvalid,
+                "PLUGIN_CONFIG_INVALID",
+            ),
+            (
+                ScraperError::Plugin(PluginServiceError::Unsupported("metadata.search")),
+                ScraperFailureCause::PluginUnsupported,
+                "PLUGIN_UNSUPPORTED",
+            ),
+            (
+                ScraperError::Plugin(PluginServiceError::Runtime(PluginRuntimeError::Timeout)),
+                ScraperFailureCause::PluginTimeout,
+                "PLUGIN_TIMEOUT",
+            ),
+            (
+                ScraperError::Plugin(PluginServiceError::Runtime(PluginRuntimeError::Exited)),
+                ScraperFailureCause::PluginExited,
+                "PLUGIN_EXITED",
+            ),
+            (
+                ScraperError::Plugin(PluginServiceError::Runtime(PluginRuntimeError::Io(
+                    std::io::Error::other("spawn denied"),
+                ))),
+                ScraperFailureCause::PluginStartFailed,
+                "PLUGIN_IO_FAILED",
+            ),
+            (
+                reported("PLUGIN_TIMEOUT"),
+                ScraperFailureCause::UpstreamTimeout,
+                "PLUGIN_REPORTED_TIMEOUT",
+            ),
+            (
+                reported("PLUGIN_UNAVAILABLE"),
+                ScraperFailureCause::UpstreamUnavailable,
+                "PLUGIN_REPORTED_UNAVAILABLE",
+            ),
+            (
+                reported("PLUGIN_RATE_LIMITED"),
+                ScraperFailureCause::UpstreamRateLimited,
+                "PLUGIN_REPORTED_RATE_LIMITED",
+            ),
+            (
+                reported("PLUGIN_AUTH_FAILED"),
+                ScraperFailureCause::UpstreamAuthFailed,
+                "PLUGIN_REPORTED_AUTH_FAILED",
+            ),
+            (
+                reported("PLUGIN_PROVIDER_NOT_FOUND"),
+                ScraperFailureCause::UpstreamNotFound,
+                "PLUGIN_REPORTED_NOT_FOUND",
+            ),
+            (
+                reported("PLUGIN_INVALID_RESPONSE"),
+                ScraperFailureCause::UpstreamInvalidResponse,
+                "PLUGIN_REPORTED_INVALID_RESPONSE",
+            ),
+            (
+                reported("PLUGIN_INTERNAL_ERROR"),
+                ScraperFailureCause::PluginInternal,
+                "PLUGIN_REPORTED_INTERNAL_ERROR",
+            ),
+            (
+                reported("PLUGIN_SOMETHING_NEW"),
+                ScraperFailureCause::PluginReportedUnknown,
+                "PLUGIN_REPORTED_ERROR",
+            ),
+        ];
+
+        for (error, expected, expected_code) in cases {
+            let cause = ScraperFailureCause::from_error(&error);
+            assert_eq!(cause, expected, "{error}");
+            assert_eq!(cause.as_str(), expected_code);
+            // Only the stable host code is exposed; the plugin message (with an upstream URL and a
+            // key) must never reach a response body or a log field.
+            assert!(!cause.as_str().contains("api.example"));
+            assert!(!cause.as_str().contains("api_key"));
+        }
+    }
+
+    #[test]
+    fn selects_the_id_for_the_configured_scraper() {
+        let result = ScraperSearchResult {
+            provider_ids: BTreeMap::from([
+                ("Imdb".to_owned(), "tt123".to_owned()),
+                ("Tvdb".to_owned(), "456".to_owned()),
+            ]),
+            ..ScraperSearchResult::default()
+        };
+
+        assert_eq!(
+            result.selected_provider_entry("tvdb"),
+            Some(("Tvdb", "456")),
+        );
+        assert_eq!(
+            result.selected_provider_entry("org.example.tvdb"),
+            Some(("Tvdb", "456")),
+        );
+        assert_eq!(result.selected_provider_entry("tmdb"), None);
+
+        let only_other_provider = ScraperSearchResult {
+            provider_ids: BTreeMap::from([("Imdb".to_owned(), "tt123".to_owned())]),
+            ..ScraperSearchResult::default()
+        };
+        assert_eq!(only_other_provider.selected_provider_entry("tmdb"), None);
+    }
+
+    #[test]
+    fn derives_legacy_provider_key_from_plugin_id() {
+        assert_eq!(provider_key_from_plugin_id("org.lux.imdb"), "imdb");
+        assert_eq!(provider_key_from_plugin_id("org.example.douban"), "douban");
+        assert_eq!(provider_key_from_plugin_id("tmdb"), "tmdb");
+    }
+
+    #[test]
+    fn selects_the_id_for_the_active_provider_namespace() {
+        let provider_ids = BTreeMap::from([
+            ("Tmdb".to_owned(), "123".to_owned()),
+            ("Imdb".to_owned(), "tt1234567".to_owned()),
+            ("Douban".to_owned(), "douban-456".to_owned()),
+        ]);
+
+        assert_eq!(
+            provider_id_for_key(&provider_ids, "imdb"),
+            Some("tt1234567")
+        );
+        assert_eq!(
+            provider_id_for_key(&provider_ids, "org.example.douban"),
+            Some("douban-456")
+        );
+        assert_eq!(provider_id_for_key(&provider_ids, "tvdb"), None);
+    }
+
+    #[tokio::test]
+    async fn unconfigured_provider_never_attempts_an_external_call() {
+        let provider = super::ScraperProvider::unconfigured();
+        let result = provider
+            .search_generic(super::ScraperSearchRequest::new(
+                super::ScraperItemType::Movie,
+                "Example",
+                None,
+                "zh-CN",
+            ))
+            .await;
+
+        assert!(matches!(
+            result,
+            Err(super::ScraperError::UnsupportedCapability(capability))
+                if capability == super::METADATA_SEARCH_CAPABILITY
+        ));
+    }
+
+    #[test]
+    fn decodes_metadata_bundle_with_attached_provider_data() {
+        let bundle = decode_bundle_response(json!({
+            "metadata": {"Name": "Example", "ProviderIds": {"Tmdb": "7"}},
+            "images": {"images": [{"Type": "Primary", "Url": "https://image.example/poster.jpg"}]},
+            "credits": {"cast": [{"Id": "9", "Name": "演员甲"}], "crew": []},
+            "externalIds": {"providerIds": {"Tmdb": "7", "Imdb": "tt7"}},
+            "trailers": {"trailers": []}
+        }))
+        .expect("valid metadata bundle");
+
+        assert_eq!(bundle.metadata.title.as_deref(), Some("Example"));
+        assert_eq!(bundle.images.images.len(), 1);
+        assert_eq!(bundle.credits.cast[0].provider_id, "9");
+        assert_eq!(bundle.external_ids.provider_ids["Imdb"], "tt7");
+    }
+
+    #[test]
+    fn borrowed_scraper_decoders_match_owned_decoders_without_consuming_cached_values() {
+        let search_value = json!({
+            "items": [{
+                "Type": "Movie",
+                "Name": "Example",
+                "ProviderIds": {"Tmdb": "7"}
+            }]
+        });
+        assert_eq!(
+            decode_search_response_ref(&search_value).expect("borrowed search response"),
+            decode_search_response(search_value.clone()).expect("owned search response")
+        );
+        assert_eq!(search_value["items"][0]["Name"], "Example");
+
+        let metadata_value = json!({"metadata": {"Name": "Example", "ProviderIds": {"Tmdb": "7"}}});
+        assert_eq!(
+            decode_metadata_response_ref(&metadata_value).expect("borrowed metadata response"),
+            decode_metadata_response(metadata_value.clone()).expect("owned metadata response")
+        );
+        assert_eq!(metadata_value["metadata"]["Name"], "Example");
+
+        let images_value = json!({
+            "images": [{"Type": "Primary", "Url": "https://image.example/poster.jpg"}],
+            "originalLanguageMode": true
+        });
+        assert_eq!(
+            decode_images_response_ref(&images_value).expect("borrowed image response"),
+            decode_images_response(images_value.clone()).expect("owned image response")
+        );
+        assert_eq!(
+            images_value["images"][0]["Url"],
+            "https://image.example/poster.jpg"
+        );
+
+        let credits_value = json!({"cast": [{"Id": "person-7", "Name": "Actor"}], "crew": []});
+        assert_eq!(
+            decode_credits_response_ref(&credits_value).expect("borrowed credits response"),
+            decode_credits_response(credits_value.clone()).expect("owned credits response")
+        );
+        assert_eq!(credits_value["cast"][0]["Id"], "person-7");
+
+        let external_ids_value = json!({"ProviderIds": {"Imdb": "tt7"}});
+        assert_eq!(
+            deserialize_value_ref::<super::ScraperExternalIdsResponse>(&external_ids_value)
+                .expect("borrowed external IDs response"),
+            serde_json::from_value(external_ids_value.clone())
+                .expect("owned external IDs response")
+        );
+        assert_eq!(external_ids_value["ProviderIds"]["Imdb"], "tt7");
+
+        let trailers_value =
+            json!({"trailers": [{"Name": "Trailer", "Url": "https://video.example/trailer"}]});
+        assert_eq!(
+            deserialize_value_ref::<super::ScraperTrailersResponse>(&trailers_value)
+                .expect("borrowed trailers response"),
+            serde_json::from_value(trailers_value.clone()).expect("owned trailers response")
+        );
+        assert_eq!(trailers_value["trailers"][0]["Name"], "Trailer");
+
+        let bundle_value = json!({
+            "metadata": {"Name": "Example", "ProviderIds": {"Tmdb": "7"}},
+            "images": {"images": []},
+            "credits": {"cast": [], "crew": []},
+            "externalIds": {"ProviderIds": {"Imdb": "tt7"}},
+            "trailers": {"trailers": []}
+        });
+        assert_eq!(
+            decode_bundle_response_ref(&bundle_value).expect("borrowed bundle response"),
+            decode_bundle_response(bundle_value.clone()).expect("owned bundle response")
+        );
+        assert_eq!(bundle_value["metadata"]["Name"], "Example");
+    }
+
+    #[tokio::test]
+    async fn unconfigured_scraper_resolution_reads_one_configuration_per_item()
+    -> Result<(), Box<dyn std::error::Error>> {
+        const ITEM_COUNT: usize = 205;
+        let directory = tempfile::tempdir()?;
+        let config = Config {
+            http_addr: "127.0.0.1:8097".parse()?,
+            config_dir: directory.path().join("config"),
+        };
+        let database = Database::connect(&config).await?;
+        let library = crate::application::libraries::LibraryService::new(database.clone())
+            .create_library("Unconfigured", crate::library::LibraryKind::Movie, false)
+            .await?;
+        let item_ids = (0..ITEM_COUNT)
+            .map(|index| format!("unconfigured-item-{index:03}"))
+            .collect::<Vec<_>>();
+        for item_id in &item_ids {
+            sqlx::query(
+                "INSERT INTO media_items
+                    (id, library_id, item_type, title, sort_title, identification_status)
+                 VALUES (?, ?, 'MOVIE', ?, ?, 'LOCAL_CONFIRMED')",
+            )
+            .bind(item_id)
+            .bind(library.id.to_string())
+            .bind(item_id)
+            .bind(item_id)
+            .execute(database.pool())
+            .await?;
+        }
+        let plugins = PluginService::new(database.clone(), config.config_dir);
+        let resolver = ScraperResolver::new(database.clone(), plugins);
+
+        database.reset_query_count();
+        for item_id in &item_ids {
+            assert!(resolver.for_item_ordered(item_id).await?.is_empty());
+        }
+        assert!((ITEM_COUNT..=ITEM_COUNT + 1).contains(&database.query_count()));
+
+        database.reset_query_count();
+        let available = resolver.has_selected_scrapers_for_items(&item_ids).await?;
+        assert_eq!(available.len(), ITEM_COUNT);
+        assert!(
+            available
+                .values()
+                .all(|available| matches!(available, Ok(false)))
+        );
+        assert!((1..=2).contains(&database.query_count()));
+
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn scraper_client_cache_revalidates_after_config_revision_changes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let config = Config {
+            http_addr: "127.0.0.1:8097".parse()?,
+            config_dir: directory.path().join("config"),
+        };
+        let database = Database::connect(&config).await?;
+        let plugins = PluginService::new(database.clone(), config.config_dir.clone());
+        let resolver = ScraperResolver::new(database, plugins.clone());
+        let revision = plugins.scraper_client_revision();
+        let cached_client = ScraperPluginClient::new_with_provider_key_and_capabilities(
+            plugins.clone(),
+            "missing-plugin",
+            "missing-provider",
+            Vec::new(),
+            Some(Vec::new()),
+            plugins.provider_cache(),
+        );
+        let client_cell = Arc::new(OnceCell::new());
+        assert!(client_cell.set(cached_client).is_ok());
+        {
+            let mut cache = resolver.client_cache.write().await;
+            cache.revision = revision;
+            cache
+                .clients
+                .insert("missing-plugin".to_owned(), client_cell);
+        }
+
+        let cached = resolver
+            .client_for_scraper("missing-plugin")
+            .await
+            .expect("same-revision client should be reused");
+        assert_eq!(cached.plugin_id(), "missing-plugin");
+
+        // Cache hits must stay on the shared read lock and never block behind another reader.
+        {
+            let _read_guard = resolver.client_cache.read().await;
+            let hit = tokio::time::timeout(
+                std::time::Duration::from_secs(1),
+                resolver.client_for_scraper("missing-plugin"),
+            )
+            .await
+            .expect("cache hit must not block on write lock while a read guard is held")
+            .expect("cached client should still be returned");
+            assert_eq!(hit.plugin_id(), "missing-plugin");
+        }
+
+        plugins.invalidate_scraper_client_cache();
+        assert_ne!(revision, plugins.scraper_client_revision());
+        assert!(matches!(
+            resolver.client_for_scraper("missing-plugin").await,
+            Err(ScraperError::Plugin(PluginServiceError::UnknownPlugin(_)))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn scraper_retries_only_plugin_process_failures() {
+        assert!(retryable_scraper_error(&ScraperError::Plugin(
+            PluginServiceError::Runtime(PluginRuntimeError::Timeout),
+        )));
+        assert!(retryable_scraper_error(&ScraperError::Plugin(
+            PluginServiceError::Runtime(PluginRuntimeError::Exited),
+        )));
+        assert!(!retryable_scraper_error(&ScraperError::Provider(
+            "rate limited".to_owned(),
+        )));
+        assert!(!retryable_scraper_error(&ScraperError::InvalidResponse(
+            "invalid payload".to_owned(),
+        )));
+    }
+
+    #[test]
+    fn metadata_methods_map_to_declared_capabilities() {
+        assert_eq!(
+            metadata_capability_for_method("metadata.search"),
+            Some("metadata.search")
+        );
+        assert_eq!(
+            metadata_capability_for_method("metadata.externalIds"),
+            Some("metadata.externalIds")
+        );
+        assert_eq!(metadata_capability_for_method("chapters.lookup"), None);
+    }
+
+    #[test]
+    fn only_a_plugin_declaring_metadata_search_is_a_scraper() {
+        assert!(declares_metadata_search(&["metadata.search".to_owned()]));
+        assert!(declares_metadata_search(&["METADATA.SEARCH".to_owned()]));
+        assert!(declares_metadata_search(&[
+            "ratings.batch".to_owned(),
+            "metadata.search".to_owned()
+        ]));
+        // The Trakt ratings plugin: a usable plugin, but not a metadata source.
+        assert!(!declares_metadata_search(&[
+            "ratings.lookup".to_owned(),
+            "ratings.batch".to_owned(),
+            "ratings.search".to_owned(),
+        ]));
+        assert!(!declares_metadata_search(&["metadata.images".to_owned()]));
+        assert!(!declares_metadata_search(&[]));
+    }
+
+    #[test]
+    fn unsupported_metadata_capability_has_stable_error_text() {
+        let error = ScraperError::UnsupportedCapability("metadata.images".to_owned());
+        assert_eq!(
+            error.to_string(),
+            "scraper capability unavailable: metadata.images"
+        );
+    }
+
+    #[test]
+    fn scraper_id_matching_accepts_provider_aliases_and_plugin_id() {
+        assert!(scraper_id_matches_provider(
+            "tmdb",
+            Some("org.lux.tmdb"),
+            "tmdb",
+            &["tmdb".to_owned()]
+        ));
+        assert!(scraper_id_matches_provider(
+            "legacy-tmdb",
+            Some("org.lux.tmdb"),
+            "tmdb",
+            &["legacy-tmdb".to_owned()]
+        ));
+        assert!(scraper_id_matches_provider(
+            "org.lux.tmdb",
+            Some("org.lux.tmdb"),
+            "tmdb",
+            &[]
+        ));
+        assert!(!scraper_id_matches_provider(
+            "douban",
+            Some("org.lux.tmdb"),
+            "tmdb",
+            &["tmdb".to_owned()]
+        ));
+    }
+}
+
+impl ScraperSearchResult {
+    pub fn selected_provider_entry(&self, selected_provider: &str) -> Option<(&str, &str)> {
+        let selected_provider = selected_provider.trim();
+        if selected_provider.is_empty() {
+            return None;
+        }
+        let short_provider = selected_provider
+            .rsplit(['.', ':', '/'])
+            .next()
+            .unwrap_or(selected_provider);
+        let entry = self
+            .provider_ids
+            .iter()
+            .find(|(provider, _)| provider.eq_ignore_ascii_case(selected_provider));
+        let entry = entry.or_else(|| {
+            (short_provider != selected_provider)
+                .then(|| {
+                    self.provider_ids
+                        .iter()
+                        .find(|(provider, _)| provider.eq_ignore_ascii_case(short_provider))
+                })
+                .flatten()
+        });
+        entry.map(|(provider, id)| (provider.as_str(), id.as_str()))
+    }
+
+    pub fn provider_id(&self, provider: &str) -> Option<&str> {
+        self.provider_ids
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(provider))
+            .map(|(_, value)| value.as_str())
+    }
+
+    pub fn first_provider_id(&self) -> Option<&str> {
+        self.provider_ids.values().next().map(String::as_str)
+    }
+}
+
+/// Derives the provider namespace used by legacy manifests that predate the
+/// explicit `providerKey` metadata field.
+pub fn provider_key_from_plugin_id(plugin_id: &str) -> String {
+    plugin_id
+        .trim()
+        .rsplit(['.', ':', '/'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+pub fn provider_id_for_key<'a>(
+    provider_ids: &'a BTreeMap<String, String>,
+    provider_key: &str,
+) -> Option<&'a str> {
+    let provider_key = provider_key.trim();
+    if provider_key.is_empty() {
+        return None;
+    }
+    let short_provider = provider_key_from_plugin_id(provider_key);
+    provider_ids
+        .iter()
+        .find(|(provider, value)| {
+            !value.trim().is_empty()
+                && (provider.eq_ignore_ascii_case(provider_key)
+                    || provider.eq_ignore_ascii_case(&short_provider))
+        })
+        .map(|(_, value)| value.as_str())
+}
+
+fn scraper_id_matches_provider(
+    selected_scraper: &str,
+    plugin_id: Option<&str>,
+    provider_key: &str,
+    aliases: &[String],
+) -> bool {
+    let selected_scraper = selected_scraper.trim();
+    !selected_scraper.is_empty()
+        && (plugin_id.is_some_and(|plugin_id| selected_scraper.eq_ignore_ascii_case(plugin_id))
+            || selected_scraper.eq_ignore_ascii_case(provider_key)
+            || aliases
+                .iter()
+                .any(|alias| selected_scraper.eq_ignore_ascii_case(alias)))
+}
+
+pub(crate) fn metadata_capability_for_method(method: &str) -> Option<&'static str> {
+    Some(match method {
+        "metadata.search" => METADATA_SEARCH_CAPABILITY,
+        "metadata.get" => METADATA_GET_CAPABILITY,
+        "metadata.bundle" => METADATA_BUNDLE_CAPABILITY,
+        "metadata.images" => METADATA_IMAGES_CAPABILITY,
+        "metadata.credits" => METADATA_CREDITS_CAPABILITY,
+        "metadata.externalIds" => METADATA_EXTERNAL_IDS_CAPABILITY,
+        "metadata.trailers" => METADATA_TRAILERS_CAPABILITY,
+        _ => return None,
+    })
+}
+
+/// Whether a plugin declares `metadata.search` and can therefore act as a library scraper.
+///
+/// A `type: metadata` plugin may legitimately answer only `ratings.*` or only `metadata.images`;
+/// such a plugin is not a scraper, because every scraper role starts with a search. The check is
+/// case-insensitive to match how the per-method capability gate compares declarations.
+pub(crate) fn declares_metadata_search(capabilities: &[String]) -> bool {
+    capabilities
+        .iter()
+        .any(|declared| declared.eq_ignore_ascii_case(METADATA_SEARCH_CAPABILITY))
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct ScraperMetadata {
+    #[serde(rename = "Type", alias = "type", default)]
+    pub item_type: Option<String>,
+    #[serde(rename = "Name", alias = "name", default)]
+    pub title: Option<String>,
+    #[serde(rename = "OriginalTitle", alias = "originalTitle", default)]
+    pub original_title: Option<String>,
+    #[serde(rename = "Overview", alias = "overview", default)]
+    pub overview: Option<String>,
+    #[serde(rename = "Birthday", alias = "birthday", default)]
+    pub birthday: Option<String>,
+    #[serde(rename = "Deathday", alias = "deathday", default)]
+    pub deathday: Option<String>,
+    #[serde(rename = "KnownForDepartment", alias = "knownForDepartment", default)]
+    pub known_for_department: Option<String>,
+    #[serde(rename = "PlaceOfBirth", alias = "placeOfBirth", default)]
+    pub place_of_birth: Option<String>,
+    #[serde(rename = "Tagline", alias = "tagline", default)]
+    pub tagline: Option<String>,
+    #[serde(
+        rename = "Website",
+        alias = "website",
+        alias = "Homepage",
+        alias = "homepage",
+        default
+    )]
+    pub website: Option<String>,
+    #[serde(rename = "ProductionYear", alias = "productionYear", default)]
+    pub production_year: Option<i32>,
+    #[serde(
+        rename = "Rating",
+        alias = "rating",
+        alias = "VoteAverage",
+        alias = "voteAverage",
+        default
+    )]
+    pub rating: Option<f64>,
+    #[serde(
+        rename = "Votes",
+        alias = "votes",
+        alias = "VoteCount",
+        alias = "voteCount",
+        default
+    )]
+    pub votes: Option<i64>,
+    #[serde(rename = "Runtime", alias = "runtime", default)]
+    pub runtime: Option<i32>,
+    #[serde(rename = "PremiereDate", alias = "premiereDate", default)]
+    pub premiere_date: Option<String>,
+    #[serde(rename = "OriginalLanguage", alias = "originalLanguage", default)]
+    pub original_language: Option<String>,
+    #[serde(rename = "EndDate", alias = "endDate", default)]
+    pub end_date: Option<String>,
+    #[serde(rename = "Status", alias = "status", default)]
+    pub status: Option<String>,
+    #[serde(rename = "SetName", alias = "setName", default)]
+    pub set_name: Option<String>,
+    #[serde(rename = "SetId", alias = "setId", default)]
+    pub set_id: Option<String>,
+    #[serde(rename = "PosterUrl", alias = "posterUrl", default)]
+    pub poster_url: Option<String>,
+    #[serde(rename = "BackdropUrl", alias = "backdropUrl", default)]
+    pub backdrop_url: Option<String>,
+    #[serde(
+        rename = "OfficialRating",
+        alias = "officialRating",
+        alias = "Certification",
+        alias = "certification",
+        default
+    )]
+    pub certification: Option<String>,
+    #[serde(rename = "Genres", alias = "genres", default)]
+    pub genres: Vec<String>,
+    #[serde(rename = "Countries", alias = "countries", default)]
+    pub countries: Vec<String>,
+    #[serde(rename = "Studios", alias = "studios", default)]
+    pub studios: Vec<String>,
+    #[serde(rename = "ProviderIds", alias = "providerIds", default)]
+    pub provider_ids: BTreeMap<String, String>,
+    #[serde(rename = "BelongsToCollection", alias = "belongsToCollection", default)]
+    pub collection: Option<ScraperCollectionReference>,
+    #[serde(rename = "Items", alias = "items", default)]
+    pub items: Vec<ScraperMetadataItem>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct ScraperMetadataBundle {
+    pub metadata: ScraperMetadata,
+    #[serde(default)]
+    pub images: ScraperImagesResponse,
+    #[serde(default)]
+    pub credits: ScraperCreditsResponse,
+    #[serde(rename = "externalIds", alias = "external_ids", default)]
+    pub external_ids: ScraperExternalIdsResponse,
+    #[serde(default)]
+    pub trailers: ScraperTrailersResponse,
+}
+
+impl ScraperMetadata {
+    pub fn provider_id(&self, provider: &str) -> Option<&str> {
+        self.provider_ids
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(provider))
+            .map(|(_, value)| value.as_str())
+    }
+
+    pub fn first_provider_id(&self) -> Option<&str> {
+        self.provider_ids.values().next().map(String::as_str)
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+pub struct ScraperCollectionReference {
+    #[serde(
+        rename = "Id",
+        alias = "id",
+        default,
+        deserialize_with = "deserialize_optional_string_id"
+    )]
+    pub provider_id: Option<String>,
+    #[serde(rename = "Name", alias = "name", default)]
+    pub name: Option<String>,
+}
+
+fn deserialize_optional_string_id<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    match value {
+        None => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value)),
+        Some(Value::Number(value)) if value.is_i64() || value.is_u64() => {
+            Ok(Some(value.to_string()))
+        }
+        Some(_) => Err(serde::de::Error::custom(
+            "expected a string or integer provider ID",
+        )),
+    }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+pub struct ScraperMetadataItem {
+    #[serde(rename = "Type", alias = "type", default)]
+    pub item_type: Option<String>,
+    #[serde(rename = "Name", alias = "name", default)]
+    pub title: Option<String>,
+    #[serde(rename = "ProductionYear", alias = "productionYear", default)]
+    pub production_year: Option<i32>,
+    #[serde(rename = "ProviderIds", alias = "providerIds", default)]
+    pub provider_ids: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+pub struct ScraperImagesResponse {
+    #[serde(default)]
+    pub images: Vec<ScraperImage>,
+    #[serde(default, rename = "originalLanguageMode")]
+    pub original_language_mode: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+pub struct ScraperImage {
+    #[serde(rename = "Type", alias = "type", default)]
+    pub image_type: String,
+    #[serde(rename = "Url", alias = "url")]
+    pub url: String,
+    #[serde(rename = "ThumbnailUrl", alias = "thumbnailUrl", default)]
+    pub thumbnail_url: Option<String>,
+    #[serde(rename = "Language", alias = "language", default)]
+    pub language: Option<String>,
+    #[serde(rename = "Width", alias = "width", default)]
+    pub width: Option<i32>,
+    #[serde(rename = "Height", alias = "height", default)]
+    pub height: Option<i32>,
+    #[serde(rename = "ProviderName", alias = "providerName", default)]
+    pub provider_name: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+pub struct ScraperCreditsResponse {
+    #[serde(default)]
+    pub cast: Vec<ScraperActorCredit>,
+    #[serde(default)]
+    pub crew: Vec<ScraperCrewCredit>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+pub struct ScraperActorCredit {
+    #[serde(rename = "Id", alias = "id")]
+    pub provider_id: String,
+    #[serde(rename = "Name", alias = "name", default)]
+    pub name: Option<String>,
+    #[serde(rename = "Character", alias = "character", default)]
+    pub character: Option<String>,
+    #[serde(rename = "Order", alias = "order", default)]
+    pub order: Option<i32>,
+    #[serde(rename = "ProfileUrl", alias = "profileUrl", default)]
+    pub profile_url: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+pub struct ScraperCrewCredit {
+    #[serde(rename = "Id", alias = "id", default)]
+    pub provider_id: String,
+    #[serde(rename = "Name", alias = "name", default)]
+    pub name: Option<String>,
+    #[serde(rename = "Job", alias = "job", default)]
+    pub job: Option<String>,
+    #[serde(rename = "Department", alias = "department", default)]
+    pub department: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+pub struct ScraperExternalIdsResponse {
+    #[serde(rename = "ProviderIds", alias = "providerIds", default)]
+    pub provider_ids: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+pub struct ScraperTrailersResponse {
+    #[serde(default)]
+    pub trailers: Vec<ScraperTrailer>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+pub struct ScraperTrailer {
+    #[serde(rename = "Name", alias = "name", default)]
+    pub name: Option<String>,
+    #[serde(rename = "Url", alias = "url", default)]
+    pub url: Option<String>,
+    #[serde(rename = "Type", alias = "type", default)]
+    pub video_type: Option<String>,
+    #[serde(rename = "Official", alias = "official", default)]
+    pub official: Option<bool>,
+    #[serde(rename = "PublishedAt", alias = "publishedAt", default)]
+    pub published_at: Option<String>,
+}
+
+#[derive(Clone)]
+pub struct ScraperPluginClient {
+    plugins: PluginService,
+    plugin_id: String,
+    provider_key: String,
+    aliases: Vec<String>,
+    supported_item_types: Vec<String>,
+    capability_cache: Arc<OnceCell<Option<Vec<String>>>>,
+    response_cache: ProviderResponseCache,
+    resources: Option<ResourceMetrics>,
+}
+
+impl ScraperPluginClient {
+    pub(crate) fn new_with_provider_key_and_capabilities(
+        plugins: PluginService,
+        plugin_id: impl Into<String>,
+        provider_key: impl Into<String>,
+        aliases: Vec<String>,
+        capabilities: Option<Vec<String>>,
+        response_cache: ProviderResponseCache,
+    ) -> Self {
+        let capability_cache = Arc::new(OnceCell::new());
+        if let Some(capabilities) = capabilities {
+            let _ = capability_cache.set(Some(capabilities));
+        }
+        Self {
+            plugins,
+            plugin_id: plugin_id.into(),
+            provider_key: provider_key.into(),
+            aliases,
+            supported_item_types: Vec::new(),
+            capability_cache,
+            response_cache,
+            resources: None,
+        }
+    }
+
+    pub(crate) fn with_supported_item_types(mut self, supported_item_types: Vec<String>) -> Self {
+        self.supported_item_types = supported_item_types;
+        self
+    }
+
+    pub fn supported_item_types(&self) -> &[String] {
+        &self.supported_item_types
+    }
+
+    pub fn supports_item_type(&self, item_type: &str) -> bool {
+        if self.supported_item_types.is_empty() {
+            return true;
+        }
+        let item_type = item_type.trim();
+        self.supported_item_types
+            .iter()
+            .any(|supported| supported.eq_ignore_ascii_case(item_type))
+    }
+
+    pub fn plugin_id(&self) -> &str {
+        &self.plugin_id
+    }
+
+    pub fn provider_key(&self) -> &str {
+        &self.provider_key
+    }
+
+    fn matches_scraper_id(&self, selected_scraper: &str) -> bool {
+        scraper_id_matches_provider(
+            selected_scraper,
+            Some(&self.plugin_id),
+            &self.provider_key,
+            &self.aliases,
+        )
+    }
+
+    pub(crate) fn with_resource_metrics(mut self, resources: ResourceMetrics) -> Self {
+        self.response_cache.with_resource_metrics(resources.clone());
+        self.resources = Some(resources);
+        self
+    }
+
+    pub(crate) async fn clear_response_cache(&self) {
+        self.response_cache.clear().await;
+    }
+
+    pub async fn search(
+        &self,
+        request: ScraperSearchRequest,
+    ) -> Result<ScraperSearchResponse, ScraperError> {
+        let value = self.call("metadata.search", request).await?;
+        decode_search_response_ref(&value)
+    }
+
+    pub async fn get(&self, request: ScraperGetRequest) -> Result<ScraperMetadata, ScraperError> {
+        let value = self.call("metadata.get", request).await?;
+        decode_metadata_response_ref(&value)
+    }
+
+    pub async fn bundle(
+        &self,
+        request: ScraperGetRequest,
+    ) -> Result<ScraperMetadataBundle, ScraperError> {
+        let value = self.call("metadata.bundle", request).await?;
+        decode_bundle_response_ref(&value)
+    }
+
+    pub async fn images(
+        &self,
+        request: ScraperImageRequest,
+    ) -> Result<ScraperImagesResponse, ScraperError> {
+        let value = self.call("metadata.images", request).await?;
+        decode_images_response_ref(&value)
+    }
+
+    pub async fn credits(
+        &self,
+        request: ScraperGetRequest,
+    ) -> Result<ScraperCreditsResponse, ScraperError> {
+        let value = self.call("metadata.credits", request).await?;
+        decode_credits_response_ref(&value)
+    }
+
+    pub async fn external_ids(
+        &self,
+        request: ScraperGetRequest,
+    ) -> Result<ScraperExternalIdsResponse, ScraperError> {
+        let value = self.call("metadata.externalIds", request).await?;
+        deserialize_value_ref(&value)
+    }
+
+    pub async fn trailers(
+        &self,
+        request: ScraperGetRequest,
+    ) -> Result<ScraperTrailersResponse, ScraperError> {
+        let value = self.call("metadata.trailers", request).await?;
+        deserialize_value_ref(&value)
+    }
+
+    async fn call<T: Serialize>(
+        &self,
+        method: &str,
+        params: T,
+    ) -> Result<Arc<Value>, ScraperError> {
+        let params = serde_json::to_value(params)
+            .map_err(|error| ScraperError::InvalidResponse(error.to_string()))?;
+        self.call_value(method, params).await
+    }
+
+    pub(crate) async fn call_value(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> Result<Arc<Value>, ScraperError> {
+        if let Some(capability) = metadata_capability_for_method(method) {
+            let capabilities = self
+                .capability_cache
+                .get_or_init(|| async { self.plugins.scraper_capabilities(&self.plugin_id).await })
+                .await;
+            if capabilities.as_ref().is_some_and(|capabilities| {
+                !capabilities
+                    .iter()
+                    .any(|declared| declared.eq_ignore_ascii_case(capability))
+            }) {
+                return Err(ScraperError::UnsupportedCapability(capability.to_owned()));
+            }
+        }
+        let started = Instant::now();
+        let Some(cache_key) = cache_key(&self.plugin_id, method, &params) else {
+            let result = self.call_scraper_with_retry(method, params).await;
+            self.record_metadata_call(method, false, started);
+            return result.map(Arc::new);
+        };
+        let cache_owner = loop {
+            match self.response_cache.begin(&cache_key).await {
+                CacheLookup::Hit(value) => {
+                    self.record_metadata_call(method, true, started);
+                    return Ok(value);
+                }
+                CacheLookup::Negative => {
+                    self.record_metadata_call(method, true, started);
+                    return Err(ScraperError::Plugin(PluginServiceError::Runtime(
+                        crate::application::plugin_runtime::PluginRuntimeError::Plugin {
+                            code: "PLUGIN_PROVIDER_NOT_FOUND".to_owned(),
+                            message: "cached scraper result was not found".to_owned(),
+                        },
+                    )));
+                }
+                CacheLookup::Wait(waiter) => waiter.await,
+                CacheLookup::Owner(owner) => break owner,
+            }
+        };
+        let result = self.call_scraper_with_retry(method, params).await;
+        self.record_metadata_call(method, false, started);
+        match result {
+            Ok(value) => {
+                let value = Arc::new(value);
+                self.response_cache
+                    .store_shared_for_owner(
+                        &cache_owner,
+                        Arc::clone(&value),
+                        ttl_for_method(method),
+                    )
+                    .await;
+                cache_owner.finish();
+                Ok(value)
+            }
+            Err(error) => {
+                if is_negative_scraper_error(&error) {
+                    self.response_cache
+                        .store_negative_for_owner(&cache_owner, 10 * 60)
+                        .await;
+                }
+                cache_owner.finish();
+                Err(error)
+            }
+        }
+    }
+
+    async fn call_scraper_with_retry(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, ScraperError> {
+        let mut retry_count = 0;
+        loop {
+            let result = self
+                .plugins
+                .call_scraper(&self.plugin_id, method, params.clone())
+                .await
+                .map_err(ScraperError::Plugin);
+            match result {
+                Err(error)
+                    if retry_count < SCRAPER_MAX_RETRIES && retryable_scraper_error(&error) =>
+                {
+                    retry_count += 1;
+                    if let Some(resources) = &self.resources {
+                        resources.record_metadata_retry(method);
+                    }
+                    sleep(SCRAPER_RETRY_DELAY * retry_count).await;
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn record_metadata_call(&self, method: &str, cache_hit: bool, started: Instant) {
+        let Some(resources) = &self.resources else {
+            return;
+        };
+        resources.record_metadata_request(method, cache_hit);
+        resources.record_metadata_stage(method, started.elapsed());
+    }
+}
+
+fn retryable_scraper_error(error: &ScraperError) -> bool {
+    matches!(
+        error,
+        ScraperError::Plugin(PluginServiceError::Runtime(
+            crate::application::plugin_runtime::PluginRuntimeError::Io(_)
+                | crate::application::plugin_runtime::PluginRuntimeError::Timeout
+                | crate::application::plugin_runtime::PluginRuntimeError::Exited
+        ))
+    )
+}
+
+fn is_negative_scraper_error(error: &ScraperError) -> bool {
+    match error {
+        ScraperError::Provider(message) => {
+            let message = message.to_ascii_lowercase();
+            message.contains("not found") || message.contains("404")
+        }
+        ScraperError::Plugin(PluginServiceError::Runtime(
+            crate::application::plugin_runtime::PluginRuntimeError::Plugin { code, .. },
+        )) => {
+            let code = code.to_ascii_lowercase();
+            code == "not_found"
+                || code == "notfound"
+                || code == "404"
+                || code == "plugin_provider_not_found"
+        }
+        ScraperError::Plugin(_)
+        | ScraperError::Storage(_)
+        | ScraperError::UnsupportedCapability(_)
+        | ScraperError::InvalidResponse(_) => false,
+    }
+}
+
+#[derive(Clone)]
+pub struct ScraperResolver {
+    database: Database,
+    plugins: PluginService,
+    resources: Option<ResourceMetrics>,
+    client_cache: ScraperClientCache,
+}
+
+#[derive(Default)]
+struct ScraperClientCacheInner {
+    revision: u64,
+    clients: HashMap<String, Arc<OnceCell<ScraperPluginClient>>>,
+}
+
+type ScraperClientCache = Arc<RwLock<ScraperClientCacheInner>>;
+
+#[derive(Clone)]
+pub struct ResolvedScraper {
+    pub scraper_id: String,
+    pub role: LibraryScraperRole,
+    pub provider: ScraperProvider,
+}
+
+impl ResolvedScraper {
+    pub fn supports_item_type(&self, item_type: &str) -> bool {
+        self.provider.supports_item_type(item_type)
+    }
+}
+
+impl ScraperResolver {
+    pub fn new(database: Database, plugins: PluginService) -> Self {
+        Self {
+            database,
+            plugins,
+            resources: None,
+            client_cache: Arc::new(RwLock::new(ScraperClientCacheInner::default())),
+        }
+    }
+
+    pub(crate) fn with_resource_metrics(mut self, resources: ResourceMetrics) -> Self {
+        self.resources = Some(resources);
+        self
+    }
+
+    /// Clears the response cache shared by every client this resolver builds.
+    ///
+    /// Assemblies that pass a `ScraperProvider::unconfigured()` placeholder to a service still
+    /// scrape through this resolver, so the cache lives on its `PluginService` and a clear on the
+    /// placeholder adapter alone would be a no-op.
+    pub(crate) async fn clear_response_cache(&self) {
+        self.plugins.provider_cache().clear().await;
+    }
+
+    async fn client_for_scraper(
+        &self,
+        scraper_id: &str,
+    ) -> Result<ScraperPluginClient, ScraperError> {
+        loop {
+            let revision = self.plugins.scraper_client_revision();
+            let cached_cell = {
+                let cache = self.client_cache.read().await;
+                if cache.revision == revision {
+                    cache.clients.get(scraper_id).cloned()
+                } else {
+                    None
+                }
+            };
+            let cell = match cached_cell {
+                Some(cell) => cell,
+                None => {
+                    let mut cache = self.client_cache.write().await;
+                    if cache.revision > revision {
+                        continue;
+                    }
+                    if cache.revision != revision {
+                        cache.clients.clear();
+                        cache.revision = revision;
+                    }
+                    if let Some(cell) = cache.clients.get(scraper_id) {
+                        Arc::clone(cell)
+                    } else {
+                        let cell = Arc::new(OnceCell::new());
+                        cache
+                            .clients
+                            .insert(scraper_id.to_owned(), Arc::clone(&cell));
+                        cell
+                    }
+                }
+            };
+            let result = cell
+                .get_or_try_init(|| async { self.plugins.scraper_client(scraper_id).await })
+                .await;
+            if self.plugins.scraper_client_revision() != revision {
+                continue;
+            }
+            return result.cloned().map_err(ScraperError::Plugin);
+        }
+    }
+
+    pub async fn for_item(
+        &self,
+        item_id: &str,
+    ) -> Result<Option<ScraperPluginClient>, ScraperError> {
+        let Some(scraper) = self.for_item_ordered(item_id).await?.into_iter().next() else {
+            return Ok(None);
+        };
+        match scraper.provider {
+            ScraperProvider::Generic(client) => Ok(Some(*client)),
+            ScraperProvider::Adapter(_) => Ok(None),
+        }
+    }
+
+    /// The plugin display name for a configured scraper, when the plugin catalog knows it.
+    pub(crate) async fn scraper_display_name(&self, scraper_id: &str) -> Option<String> {
+        self.plugins.scraper_display_name(scraper_id).await
+    }
+
+    async fn resolve_configured_scrapers(
+        &self,
+        configured: &[StoredLibraryScraper],
+        legacy_scraper_id: Option<&str>,
+    ) -> Result<Vec<ResolvedScraper>, ScraperError> {
+        let mut resolved = Vec::with_capacity(configured.len());
+        let mut first_error = None;
+        for scraper in configured {
+            let role = scraper
+                .role
+                .parse::<LibraryScraperRole>()
+                .map_err(|error| ScraperError::InvalidResponse(error.to_string()))?;
+            let client = match self.client_for_scraper(&scraper.scraper_id).await {
+                Ok(client) => {
+                    if let Some(resources) = &self.resources {
+                        client.with_resource_metrics(resources.clone())
+                    } else {
+                        client
+                    }
+                }
+                Err(error) => {
+                    if first_error.is_none() {
+                        first_error = Some(error);
+                    }
+                    continue;
+                }
+            };
+            resolved.push(ResolvedScraper {
+                scraper_id: scraper.scraper_id.clone(),
+                role,
+                provider: ScraperProvider::from_scraper(client),
+            });
+        }
+        if resolved.is_empty()
+            && let Some(scraper_id) = legacy_scraper_id
+        {
+            let scraper_id = scraper_id.trim();
+            if !scraper_id.is_empty()
+                && let Ok(client) = self.client_for_scraper(scraper_id).await
+            {
+                let client = if let Some(resources) = &self.resources {
+                    client.with_resource_metrics(resources.clone())
+                } else {
+                    client
+                };
+                resolved.push(ResolvedScraper {
+                    scraper_id: scraper_id.to_owned(),
+                    role: LibraryScraperRole::Primary,
+                    provider: ScraperProvider::from_scraper(client),
+                });
+            }
+        }
+        if resolved.is_empty()
+            && let Some(error) = first_error
+        {
+            return Err(error);
+        }
+        Ok(resolved)
+    }
+
+    pub async fn for_item_ordered(
+        &self,
+        item_id: &str,
+    ) -> Result<Vec<ResolvedScraper>, ScraperError> {
+        let mut configurations = self
+            .database
+            .list_item_scraper_configurations_by_ids(&[item_id.to_owned()])
+            .await?;
+        let (configured, legacy_scraper_id) = configurations
+            .remove(item_id)
+            .unwrap_or_else(|| (Vec::new(), None));
+        self.for_prefetched_configuration(&configured, legacy_scraper_id.as_deref())
+            .await
+    }
+
+    /// Resolves one item's scraper configuration from rows the caller already read.
+    ///
+    /// `docs/PERFORMANCE-DB-AUDIT-HLS-SCRAPE-METADATA.md` S4: a metadata job claims a whole batch
+    /// of items, so it reads every claimed item's configuration in one
+    /// `list_item_scraper_configurations_by_ids` call and resolves each item from that snapshot
+    /// instead of running one keyed read per item. Passing the rows a missing item maps to
+    /// (empty scrapers, no legacy id) yields the same empty resolution `for_item_ordered` returns.
+    pub(crate) async fn for_prefetched_configuration(
+        &self,
+        configured: &[StoredLibraryScraper],
+        legacy_scraper_id: Option<&str>,
+    ) -> Result<Vec<ResolvedScraper>, ScraperError> {
+        self.resolve_configured_scrapers(configured, legacy_scraper_id)
+            .await
+    }
+
+    pub(crate) async fn has_selected_scrapers_for_items(
+        &self,
+        item_ids: &[String],
+    ) -> Result<HashMap<String, Result<bool, ScraperError>>, ScraperError> {
+        let configurations = self
+            .database
+            .list_item_scraper_configurations_by_ids(item_ids)
+            .await?;
+        let mut available = HashMap::with_capacity(item_ids.len());
+        for item_id in item_ids {
+            let Some((configured, legacy_scraper_id)) = configurations.get(item_id) else {
+                available.insert(item_id.clone(), Ok(false));
+                continue;
+            };
+            let result = self
+                .resolve_configured_scrapers(configured, legacy_scraper_id.as_deref())
+                .await
+                .map(|resolved| !resolved.is_empty());
+            available.insert(item_id.clone(), result);
+        }
+        Ok(available)
+    }
+}
+
+pub fn decode_search_response(value: Value) -> Result<ScraperSearchResponse, ScraperError> {
+    let items = value
+        .get("items")
+        .cloned()
+        .ok_or_else(|| ScraperError::InvalidResponse("scraper response lacks items".to_owned()))?;
+    let items = serde_json::from_value(items)
+        .map_err(|error| ScraperError::InvalidResponse(error.to_string()))?;
+    Ok(ScraperSearchResponse { items })
+}
+
+pub fn decode_metadata_response(value: Value) -> Result<ScraperMetadata, ScraperError> {
+    decode_wrapped(value, "metadata")
+}
+
+pub fn decode_images_response(value: Value) -> Result<ScraperImagesResponse, ScraperError> {
+    let images = value
+        .get("images")
+        .cloned()
+        .ok_or_else(|| ScraperError::InvalidResponse("scraper response lacks images".to_owned()))?;
+    let images = serde_json::from_value(images)
+        .map_err(|error| ScraperError::InvalidResponse(error.to_string()))?;
+    Ok(ScraperImagesResponse {
+        images,
+        original_language_mode: value
+            .get("originalLanguageMode")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
+}
+
+pub fn decode_credits_response(value: Value) -> Result<ScraperCreditsResponse, ScraperError> {
+    serde_json::from_value(value).map_err(|error| ScraperError::InvalidResponse(error.to_string()))
+}
+
+pub fn decode_bundle_response(value: Value) -> Result<ScraperMetadataBundle, ScraperError> {
+    serde_json::from_value(value).map_err(|error| ScraperError::InvalidResponse(error.to_string()))
+}
+
+fn decode_search_response_ref(value: &Value) -> Result<ScraperSearchResponse, ScraperError> {
+    let items = value
+        .get("items")
+        .ok_or_else(|| ScraperError::InvalidResponse("scraper response lacks items".to_owned()))?;
+    let items = deserialize_value_ref(items)?;
+    Ok(ScraperSearchResponse { items })
+}
+
+fn decode_metadata_response_ref(value: &Value) -> Result<ScraperMetadata, ScraperError> {
+    decode_wrapped_ref(value, "metadata")
+}
+
+fn decode_images_response_ref(value: &Value) -> Result<ScraperImagesResponse, ScraperError> {
+    let images_value = value
+        .get("images")
+        .ok_or_else(|| ScraperError::InvalidResponse("scraper response lacks images".to_owned()))?;
+    Ok(ScraperImagesResponse {
+        images: deserialize_value_ref(images_value)?,
+        original_language_mode: value
+            .get("originalLanguageMode")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
+}
+
+fn decode_credits_response_ref(value: &Value) -> Result<ScraperCreditsResponse, ScraperError> {
+    deserialize_value_ref(value)
+}
+
+fn decode_bundle_response_ref(value: &Value) -> Result<ScraperMetadataBundle, ScraperError> {
+    deserialize_value_ref(value)
+}
+
+fn decode_wrapped_ref<T: serde::de::DeserializeOwned>(
+    value: &Value,
+    key: &str,
+) -> Result<T, ScraperError> {
+    let payload = value
+        .get(key)
+        .ok_or_else(|| ScraperError::InvalidResponse(format!("scraper response lacks {key}")))?;
+    deserialize_value_ref(payload)
+}
+
+fn deserialize_value_ref<T: serde::de::DeserializeOwned>(value: &Value) -> Result<T, ScraperError> {
+    T::deserialize(value).map_err(|error| ScraperError::InvalidResponse(error.to_string()))
+}
+
+fn decode_wrapped<T: serde::de::DeserializeOwned>(
+    value: Value,
+    key: &str,
+) -> Result<T, ScraperError> {
+    let payload = value
+        .get(key)
+        .cloned()
+        .ok_or_else(|| ScraperError::InvalidResponse(format!("scraper response lacks {key}")))?;
+    serde_json::from_value(payload)
+        .map_err(|error| ScraperError::InvalidResponse(error.to_string()))
+}
+
+#[derive(Debug)]
+pub enum ScraperError {
+    Plugin(PluginServiceError),
+    Storage(StorageError),
+    UnsupportedCapability(String),
+    Provider(String),
+    InvalidResponse(String),
+}
+
+impl_display_error! {
+    ScraperError {
+        Self::Plugin(error) => delegate(error);
+        Self::Storage(error) => delegate(error);
+        Self::UnsupportedCapability(capability) => "scraper capability unavailable: {capability}";
+        Self::Provider(error) => delegate(error);
+        Self::InvalidResponse(message) => "invalid scraper response: {message}";
+    }
+    from {
+        StorageError => Storage,
+    }
+}
+
+/// Stable, host-owned classification of a scraper failure.
+///
+/// Administrators get one specific reason instead of "the scraper is unavailable": was the plugin
+/// never installed, disabled, missing configuration, out of capabilities, timed out, crashed, or
+/// did the upstream reject the request? The variants are translated from [`ScraperError`] and from
+/// the plugin-reported codes documented in `docs/PLUGIN-SDK.md` §5.4, so neither an upstream URL nor
+/// a plugin-supplied message ever reaches a response body or a log line.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+pub enum ScraperFailureCause {
+    /// The installed plugin does not declare the capability the host asked for.
+    UnsupportedCapability,
+    Storage,
+    /// A provider implementation reported a request failure without a stable plugin code.
+    ProviderFailed,
+    InvalidResponse,
+    PluginNotInstalled,
+    PluginDisabled,
+    PluginUnsupported,
+    PluginInvalidRequest,
+    PluginConfigInvalid,
+    PluginNotReady,
+    PluginInvalidResponse,
+    PluginAssetFailed,
+    PluginConfigIoFailed,
+    /// The plugin process could not be started (`RuntimeError::Io`).
+    PluginStartFailed,
+    PluginProtocolFailed,
+    PluginTimeout,
+    PluginExited,
+    PluginStoreFailed,
+    /// The plugin reported `PLUGIN_TIMEOUT` (upstream timeout inside the plugin).
+    UpstreamTimeout,
+    /// The plugin reported `PLUGIN_UNAVAILABLE` (upstream unreachable).
+    UpstreamUnavailable,
+    UpstreamRateLimited,
+    UpstreamAuthFailed,
+    UpstreamNotFound,
+    UpstreamInvalidResponse,
+    PluginInternal,
+    PluginReportedUnknown,
+}
+
+impl ScraperFailureCause {
+    pub fn from_error(error: &ScraperError) -> Self {
+        use crate::application::{plugin_runtime::PluginRuntimeError, plugins::PluginServiceError};
+
+        match error {
+            ScraperError::UnsupportedCapability(_) => Self::UnsupportedCapability,
+            ScraperError::Storage(_) => Self::Storage,
+            ScraperError::Provider(_) => Self::ProviderFailed,
+            ScraperError::InvalidResponse(_) => Self::InvalidResponse,
+            ScraperError::Plugin(error) => match error {
+                PluginServiceError::UnknownPlugin(_) => Self::PluginNotInstalled,
+                PluginServiceError::Unavailable(_)
+                | PluginServiceError::PermissionApprovalRequired(_) => Self::PluginDisabled,
+                PluginServiceError::Unsupported(_) => Self::PluginUnsupported,
+                PluginServiceError::InvalidRequest(_) => Self::PluginInvalidRequest,
+                PluginServiceError::InvalidConfig => Self::PluginConfigInvalid,
+                PluginServiceError::NoUpdate => Self::PluginNotReady,
+                PluginServiceError::InvalidResponse => Self::PluginInvalidResponse,
+                PluginServiceError::ImageAsset(_) => Self::PluginAssetFailed,
+                PluginServiceError::ConfigIo(_) => Self::PluginConfigIoFailed,
+                PluginServiceError::Runtime(error) => match error {
+                    PluginRuntimeError::UnknownPlugin(_) => Self::PluginNotInstalled,
+                    PluginRuntimeError::Io(_) => Self::PluginStartFailed,
+                    PluginRuntimeError::Json(_) | PluginRuntimeError::Protocol(_) => {
+                        Self::PluginProtocolFailed
+                    }
+                    PluginRuntimeError::Timeout => Self::PluginTimeout,
+                    PluginRuntimeError::Exited => Self::PluginExited,
+                    PluginRuntimeError::Plugin { code, .. } => Self::reported(code),
+                },
+                PluginServiceError::Store(_) => Self::PluginStoreFailed,
+                PluginServiceError::Storage(_) => Self::Storage,
+            },
+        }
+    }
+
+    /// Classifies the stable codes a plugin may return in `error.code`.
+    ///
+    /// Unknown codes stay generic: the host never echoes plugin-supplied text.
+    fn reported(code: &str) -> Self {
+        match code.trim().to_ascii_uppercase().as_str() {
+            "PLUGIN_TIMEOUT" => Self::UpstreamTimeout,
+            "PLUGIN_UNAVAILABLE" => Self::UpstreamUnavailable,
+            "PLUGIN_RATE_LIMITED" => Self::UpstreamRateLimited,
+            "PLUGIN_AUTH_FAILED" => Self::UpstreamAuthFailed,
+            "PLUGIN_PROVIDER_NOT_FOUND" | "NOT_FOUND" | "NOTFOUND" | "404" => {
+                Self::UpstreamNotFound
+            }
+            "PLUGIN_INVALID_RESPONSE" => Self::UpstreamInvalidResponse,
+            "PLUGIN_INVALID_REQUEST" => Self::PluginInvalidRequest,
+            "PLUGIN_INTERNAL_ERROR" => Self::PluginInternal,
+            _ => Self::PluginReportedUnknown,
+        }
+    }
+
+    /// The stable code used in logs and in job failure records.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::UnsupportedCapability => "UNSUPPORTED_CAPABILITY",
+            Self::Storage => "STORAGE_ERROR",
+            Self::ProviderFailed => "PROVIDER_ERROR",
+            Self::InvalidResponse => "SCRAPER_INVALID_RESPONSE",
+            Self::PluginNotInstalled => "PLUGIN_UNKNOWN",
+            Self::PluginDisabled => "PLUGIN_UNAVAILABLE",
+            Self::PluginUnsupported => "PLUGIN_UNSUPPORTED",
+            Self::PluginInvalidRequest => "PLUGIN_INVALID_REQUEST",
+            Self::PluginConfigInvalid => "PLUGIN_CONFIG_INVALID",
+            Self::PluginNotReady => "PLUGIN_NOT_READY",
+            Self::PluginInvalidResponse => "PLUGIN_INVALID_RESPONSE",
+            Self::PluginAssetFailed => "PLUGIN_ASSET_FAILED",
+            Self::PluginConfigIoFailed => "PLUGIN_CONFIG_IO_FAILED",
+            Self::PluginStartFailed => "PLUGIN_IO_FAILED",
+            Self::PluginProtocolFailed => "PLUGIN_PROTOCOL_FAILED",
+            Self::PluginTimeout => "PLUGIN_TIMEOUT",
+            Self::PluginExited => "PLUGIN_EXITED",
+            Self::PluginStoreFailed => "PLUGIN_STORE_FAILED",
+            Self::UpstreamTimeout => "PLUGIN_REPORTED_TIMEOUT",
+            Self::UpstreamUnavailable => "PLUGIN_REPORTED_UNAVAILABLE",
+            Self::UpstreamRateLimited => "PLUGIN_REPORTED_RATE_LIMITED",
+            Self::UpstreamAuthFailed => "PLUGIN_REPORTED_AUTH_FAILED",
+            Self::UpstreamNotFound => "PLUGIN_REPORTED_NOT_FOUND",
+            Self::UpstreamInvalidResponse => "PLUGIN_REPORTED_INVALID_RESPONSE",
+            Self::PluginInternal => "PLUGIN_REPORTED_INTERNAL_ERROR",
+            Self::PluginReportedUnknown => "PLUGIN_REPORTED_ERROR",
+        }
+    }
+}
+
+impl fmt::Display for ScraperFailureCause {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}

@@ -1,0 +1,708 @@
+/*
+ * Apple System Settings Inset Grouped Dual-Canvas surface unification
+ * across all 10 Admin Console routes (Dashboard, Libraries, Users, User Detail,
+ * Operations/Tasks, Logs, Notifications, Plugins, Transcoding, Emby Migration, Changelog).
+ *
+ * Scoped with `.lux-admin-page` so it deterministically wins over route-split CSS chunks
+ * while preserving every route's responsive layout and grid structure.
+ */
+
+.lux-admin-page .lux-admin-panel,
+.lux-admin-page .lux-bento-card,
+.lux-admin-page .lux-now-playing-card,
+.lux-admin-page .lux-admin-activity-list,
+.lux-admin-page .lux-admin-dashboard-empty,
+.lux-admin-page .lux-admin-library-card,
+.lux-admin-page .lux-library-strategy-card,
+.lux-admin-page .lux-admin-plugin-card,
+.lux-admin-page .lux-notification-stats,
+.lux-admin-page .lux-notification-destination-list,
+.lux-admin-page .lux-operations-stat:not(.is-warn),
+.lux-admin-page .lux-operations-runs-note,
+.lux-admin-page .lux-operations-empty,
+.lux-admin-page .lux-runs-table-wrap,
+.lux-admin-page .lux-registered-task-row,
+.lux-admin-page .lux-registered-plan-row,
+.lux-admin-page .lux-log-export-panel,
+.lux-admin-page .lux-tc-session,
+.lux-admin-page .lux-tc-empty,
+.lux-admin-page .lux-tc-history,
+.lux-admin-page .lux-tc-group,
+.lux-admin-page .lux-users-card,
+.lux-admin-page .lux-users-table-card,
+.lux-admin-page .lux-users-card-item,
+.lux-admin-page .lux-users-detail-body .lux-admin-panel,
+.lux-admin-page .lux-users-policy-body .lux-admin-panel,
+.lux-admin-page .lux-users-pane .lux-admin-panel,
+.lux-admin-page .lux-admin-user-profile-panel,
+.lux-admin-page .lux-admin-user-lifecycle-panel,
+.lux-admin-page .lux-admin-user-batch-panel,
+.lux-admin-page .lux-workbench-nav,
+.lux-admin-page .lux-workbench-detail,
+.lux-admin-page .lux-changelog-section {
+  border: 0;
+  border-radius: 14px;
+  background: var(--lux-canvas-card);
+  box-shadow: none;
+}
+
+html[data-lux-theme="light"] .lux-admin-page .lux-admin-panel,
+html[data-lux-theme="light"] .lux-admin-page .lux-bento-card,
+html[data-lux-theme="light"] .lux-admin-page .lux-now-playing-card,
+html[data-lux-theme="light"] .lux-admin-page .lux-admin-activity-list,
+html[data-lux-theme="light"] .lux-admin-page .lux-admin-dashboard-empty,
+html[data-lux-theme="light"] .lux-admin-page .lux-admin-library-card,
+html[data-lux-theme="light"] .lux-admin-page .lux-library-strategy-card,
+html[data-lux-theme="light"] .lux-admin-page .lux-admin-plugin-card,
+html[data-lux-theme="light"] .lux-admin-page .lux-notification-stats,
+html[data-lux-theme="light"] .lux-admin-page .lux-notification-destination-list,
+html[data-lux-theme="light"] .lux-admin-page .lux-operations-stat:not(.is-warn),
+html[data-lux-theme="light"] .lux-admin-page .lux-operations-runs-note,
+html[data-lux-theme="light"] .lux-admin-page .lux-operations-empty,
+html[data-lux-theme="light"] .lux-admin-page .lux-runs-table-wrap,
+html[data-lux-theme="light"] .lux-admin-page .lux-registered-task-row,
+html[data-lux-theme="light"] .lux-admin-page .lux-registered-plan-row,
+html[data-lux-theme="light"] .lux-admin-page .lux-log-export-panel,
+html[data-lux-theme="light"] .lux-admin-page .lux-tc-session,
+html[data-lux-theme="light"] .lux-admin-page .lux-tc-empty,
+html[data-lux-theme="light"] .lux-admin-page .lux-tc-history,
+html[data-lux-theme="light"] .lux-admin-page .lux-tc-group,
+html[data-lux-theme="light"] .lux-admin-page .lux-users-card,
+html[data-lux-theme="light"] .lux-admin-page .lux-users-table-card,
+html[data-lux-theme="light"] .lux-admin-page .lux-users-card-item,
+html[data-lux-theme="light"] .lux-admin-page .lux-users-detail-body .lux-admin-panel,
+html[data-lux-theme="light"] .lux-admin-page .lux-users-policy-body .lux-admin-panel,
+html[data-lux-theme="light"] .lux-admin-page .lux-users-pane .lux-admin-panel,
+html[data-lux-theme="light"] .lux-admin-page .lux-admin-user-profile-panel,
+html[data-lux-theme="light"] .lux-admin-page .lux-admin-user-lifecycle-panel,
+html[data-lux-theme="light"] .lux-admin-page .lux-admin-user-batch-panel,
+html[data-lux-theme="light"] .lux-admin-page .lux-workbench-nav,
+html[data-lux-theme="light"] .lux-admin-page .lux-workbench-detail,
+html[data-lux-theme="light"] .lux-admin-page .lux-changelog-section {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+}
+
+/* Transparent layout wrappers that share .lux-admin-panel must stay borderless and unboxed */
+.lux-admin-page .lux-admin-panel.lux-operations-section,
+.lux-admin-page .lux-admin-panel.lux-notifications-panel,
+html[data-lux-theme="light"] .lux-admin-page .lux-admin-panel.lux-operations-section,
+html[data-lux-theme="light"] .lux-admin-page .lux-admin-panel.lux-notifications-panel {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.lux-admin-page .lux-operations-stat + .lux-operations-stat {
+  border-left: 0;
+}
+
+/* Joined console surface: log toolbar + log list form a single grouped card */
+.lux-admin-page .lux-operations-log-toolbar {
+  border: 0;
+  border-bottom: 1px solid var(--lux-hairline);
+  border-radius: 14px 14px 0 0;
+  background: var(--lux-canvas-card);
+  box-shadow: none;
+}
+
+.lux-admin-page .lux-admin-log-list {
+  border: 0;
+  border-radius: 0 0 14px 14px;
+  background: var(--lux-canvas-card);
+  box-shadow: none;
+}
+
+html[data-lux-theme="light"] .lux-admin-page .lux-operations-log-toolbar,
+html[data-lux-theme="light"] .lux-admin-page .lux-admin-log-list {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .04);
+}
+
+/* Segmented tracks, search inputs & filter capsules: borderless Apple pill fills */
+.lux-admin-page .lux-admin-plugin-tabs,
+.lux-admin-page .lux-operations-tabs,
+.lux-admin-page .lux-notification-search,
+.lux-admin-page .lux-users-search {
+  border: 0;
+  background: var(--lux-bg-pill);
+}
+
+.lux-admin-page .lux-admin-plugin-icon,
+.lux-admin-page .lux-admin-plugin-category,
+.lux-admin-page .lux-notification-destination-icon,
+.lux-admin-page .lux-account-api-key-value {
+  border: 0;
+}
+
+.lux-admin-page .lux-notification-form input:not([type="checkbox"]):not([type="radio"]),
+.lux-admin-page .lux-notification-form select,
+.lux-admin-page .lux-notification-form textarea,
+.lux-admin-page .lux-notification-edit-form input:not([type="checkbox"]):not([type="radio"]),
+.lux-admin-page .lux-notification-edit-form select,
+.lux-admin-page .lux-notification-edit-form textarea,
+.lux-admin-page .lux-admin-password-row input,
+.lux-admin-page .lux-admin-settings-form > label > input[type="url"],
+.lux-admin-page .lux-admin-settings-form select,
+.lux-admin-page .lux-tc-field select,
+.lux-admin-page .lux-tc-field input[type="text"],
+.lux-admin-page .lux-log-export-controls input {
+  border: 0;
+  border-radius: 10px;
+  background: var(--lux-bg-pill);
+}
+
+.lux-admin-page .lux-notification-form input:not([type="checkbox"]):not([type="radio"]):focus,
+.lux-admin-page .lux-notification-form select:focus,
+.lux-admin-page .lux-notification-form textarea:focus,
+.lux-admin-page .lux-notification-edit-form input:not([type="checkbox"]):not([type="radio"]):focus,
+.lux-admin-page .lux-notification-edit-form select:focus,
+.lux-admin-page .lux-notification-edit-form textarea:focus,
+.lux-admin-page .lux-admin-password-row input:focus,
+.lux-admin-page .lux-admin-settings-form > label > input[type="url"]:focus,
+.lux-admin-page .lux-admin-settings-form select:focus,
+.lux-admin-page .lux-tc-field select:focus,
+.lux-admin-page .lux-tc-field input[type="text"]:focus,
+.lux-admin-page .lux-log-export-controls input:focus {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--lux-accent) 42%, transparent);
+}
+
+/* Soft inset nested panels inside grouped cards */
+.lux-admin-page .lux-admin-subpanel,
+.lux-admin-page .lux-admin-library-edit,
+.lux-admin-page .lux-admin-plugin-config,
+.lux-admin-page .lux-admin-access-block,
+.lux-admin-page .lux-library-strategy-toggle,
+.lux-admin-page .lux-admin-user-registration-card,
+.lux-admin-page .lux-admin-user-preferences-group,
+.lux-admin-page .lux-workbench-alloc-card {
+  border: 0;
+  border-radius: 11px;
+  background: var(--lux-bg-pill);
+}
+
+/* ==================== Unified Sidebar Admin Subnav (Apple Segmented Pills) ==================== */
+
+.lux-admin-subnav {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 20px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--lux-bg-pill);
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.lux-admin-subnav::-webkit-scrollbar {
+  display: none;
+}
+
+.lux-admin-subnav-link {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  color: var(--lux-muted);
+  font-size: 0.8rem;
+  font-weight: 560;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.lux-admin-subnav-link:hover {
+  color: var(--lux-text);
+  background: color-mix(in srgb, var(--lux-text) 6%, transparent);
+}
+
+.lux-admin-subnav-link.is-active {
+  color: var(--lux-text);
+  background: var(--lux-canvas-card);
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+html[data-lux-theme="light"] .lux-admin-subnav-link.is-active {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.09);
+}
+
+@media (max-width: 900px) {
+  .lux-admin-subnav {
+    display: none;
+  }
+}
+
+/* ==================== Apple Podcasts v3 Admin KPI Grid ==================== */
+
+.lux-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.lux-kpi-card {
+  display: grid;
+  gap: 6px;
+  padding: 18px 20px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--lux-canvas-card);
+}
+
+html[data-lux-theme="light"] .lux-kpi-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.lux-kpi-label {
+  color: var(--lux-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.lux-kpi-value {
+  color: var(--lux-text);
+  font-size: 1.8rem;
+  font-weight: 800;
+  letter-spacing: -0.032em;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.lux-kpi-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--lux-subtle);
+  font-size: 0.76rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==================== Apple Inset Grouped Rows ==================== */
+
+.lux-inset-group {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: var(--lux-canvas-card);
+  list-style: none;
+  overflow: hidden;
+}
+
+html[data-lux-theme="light"] .lux-inset-group {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.lux-inset-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 20px;
+}
+
+.lux-inset-row + .lux-inset-row::before {
+  position: absolute;
+  top: 0;
+  right: 20px;
+  left: 20px;
+  height: 1px;
+  background: var(--lux-hairline);
+  content: "";
+}
+
+.lux-inset-server-row {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.lux-inset-server-identity {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.lux-inset-server-row .lux-admin-overview-server-name {
+  font-size: 1.05rem;
+  font-weight: 720;
+  letter-spacing: -0.02em;
+}
+
+.lux-inset-server-row .lux-admin-overview-name-edit {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+}
+
+.lux-inset-server-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  color: var(--lux-muted);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.lux-inset-meter-row {
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.lux-inset-meter-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 210px;
+}
+
+.lux-inset-meter-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--lux-text);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.lux-inset-meter-value {
+  color: var(--lux-muted);
+  font-size: 0.8rem;
+  font-weight: 560;
+  font-variant-numeric: tabular-nums;
+}
+
+.lux-inset-meter-bar-wrap {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  max-width: 420px;
+  min-width: 140px;
+}
+
+.lux-inset-progress-track {
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--lux-bg-pill);
+  overflow: hidden;
+}
+
+.lux-inset-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--lux-accent);
+  transition: width 0.35s var(--lux-ease);
+}
+
+.lux-inset-progress-fill.is-cpu {
+  background: #30d158;
+}
+
+.lux-inset-progress-fill.is-memory {
+  background: #0a84ff;
+}
+
+.lux-inset-progress-fill.is-storage {
+  background: #af52de;
+}
+
+.lux-inset-meter-badge {
+  min-width: 56px;
+  color: var(--lux-text);
+  font-size: 0.78rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* ==================== Now Playing Inset Grouped Rows ==================== */
+
+.lux-now-playing-row {
+  align-items: center;
+  gap: 16px;
+  padding: 15px 20px;
+}
+
+.lux-now-playing-thumb {
+  position: relative;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 68px;
+  border-radius: 8px;
+  background: var(--lux-bg-pill);
+  color: var(--lux-subtle);
+  overflow: hidden;
+}
+
+.lux-now-playing-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.lux-now-playing-thumb-dot {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: rgba(48, 209, 88, 0.92);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.lux-now-playing-thumb-dot.is-paused {
+  background: rgba(255, 159, 10, 0.94);
+}
+
+.lux-now-playing-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.lux-now-playing-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.lux-now-playing-title-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.lux-now-playing-row .lux-now-playing-title {
+  color: var(--lux-text);
+  font-size: 0.94rem;
+  font-weight: 700;
+  letter-spacing: -0.014em;
+  text-decoration: none;
+}
+
+.lux-now-playing-row .lux-now-playing-title:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lux-now-playing-sub-inline {
+  color: var(--lux-muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+}
+
+.lux-now-playing-pills {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.lux-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--lux-bg-pill);
+  color: var(--lux-muted);
+  font-size: 0.72rem;
+  font-weight: 620;
+  white-space: nowrap;
+}
+
+.lux-status-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.lux-status-pill.is-direct {
+  background: rgba(48, 209, 88, 0.14);
+  color: #30d158;
+}
+
+.lux-status-pill.is-transcode {
+  background: rgba(255, 159, 10, 0.16);
+  color: #ff9f0a;
+}
+
+.lux-status-pill.is-paused {
+  background: rgba(255, 159, 10, 0.14);
+  color: #ff9f0a;
+}
+
+html[data-lux-theme="light"] .lux-status-pill.is-direct {
+  background: rgba(40, 167, 69, 0.12);
+  color: #1c8538;
+}
+
+html[data-lux-theme="light"] .lux-status-pill.is-transcode,
+html[data-lux-theme="light"] .lux-status-pill.is-paused {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+}
+
+.lux-now-playing-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--lux-muted);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.lux-now-playing-user {
+  color: var(--lux-text);
+  font-weight: 620;
+}
+
+.lux-now-playing-net {
+  color: var(--lux-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.lux-now-playing-progress-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+
+.lux-now-playing-progress-row .lux-now-playing-progress {
+  flex: 1 1 auto;
+  margin-top: 0;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--lux-bg-pill);
+  overflow: hidden;
+}
+
+.lux-now-playing-progress-row .lux-now-playing-progress > span {
+  display: block;
+  width: var(--lux-progress, 0%);
+  height: 100%;
+  border-radius: 999px;
+  background: var(--lux-accent);
+}
+
+.lux-now-playing-time {
+  flex: 0 0 auto;
+  color: var(--lux-subtle);
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lux-now-playing-time strong {
+  color: var(--lux-text);
+  font-weight: 650;
+}
+
+/* ==================== Activity Inset Grouped Rows ==================== */
+
+.lux-admin-page .lux-admin-activity-list.lux-inset-group {
+  display: block;
+  padding: 0;
+}
+
+.lux-admin-page .lux-admin-activity-row.lux-inset-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 20px;
+  border: 0;
+}
+
+.lux-admin-page .lux-admin-activity-row.lux-inset-row .lux-admin-activity-icon {
+  flex: 0 0 auto;
+}
+
+.lux-admin-page .lux-admin-activity-row.lux-inset-row .lux-admin-activity-copy {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.lux-admin-activity-meta,
+.lux-admin-page .lux-admin-activity-copy > .lux-admin-activity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin-top: 2px;
+  color: var(--lux-subtle);
+  font-size: 0.76rem;
+}
+
+.lux-admin-activity-time {
+  flex: 0 0 auto;
+  margin-left: auto;
+  color: var(--lux-subtle);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@media (max-width: 980px) {
+  .lux-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .lux-inset-meter-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .lux-inset-meter-head {
+    min-width: 0;
+    justify-content: space-between;
+  }
+
+  .lux-inset-meter-bar-wrap {
+    max-width: none;
+  }
+
+  .lux-now-playing-progress-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .lux-admin-activity-row.lux-inset-row {
+    flex-wrap: wrap;
+  }
+
+  .lux-admin-activity-time {
+    margin-left: 0;
+  }
+}

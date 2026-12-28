@@ -1,0 +1,205 @@
+import "./admin.css";
+import "./users-workspace.css";
+import { MoreHorizontal, ShieldCheck } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { useShellContext } from "../../components/layout/shell-context";
+import { adminNav } from "./admin-nav-items";
+import { prefetchAdminPage } from "./admin-navigation";
+import { useAdminEvents } from "./useAdminEvents";
+
+export { adminNav };
+
+/** Phone bottom bar shows the first entries; the rest live in the "more" sheet. */
+const primaryNavCount = 4;
+const primaryNav = adminNav.slice(0, primaryNavCount);
+const secondaryNav = adminNav.slice(primaryNavCount);
+
+export function AdminLayout() {
+  const queryClient = useQueryClient();
+  const { pathname } = useLocation();
+  const { hasUnifiedSidebar } = useShellContext();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreButtonRef = useRef<HTMLButtonElement>(null);
+  const moreSheetRef = useRef<HTMLDivElement>(null);
+  useAdminEvents();
+
+  const closeMoreSheet = useCallback((restoreFocus = false) => {
+    setMoreOpen(false);
+    if (restoreFocus) {
+      moreButtonRef.current?.focus();
+    }
+  }, []);
+
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!moreOpen) return undefined;
+    const sheet = moreSheetRef.current;
+    const focusables = sheet
+      ? Array.from(sheet.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])'))
+      : [];
+    (focusables[0] ?? sheet)?.focus();
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeMoreSheet(true);
+        return;
+      }
+      if (event.key !== "Tab" || !sheet) return;
+      const items = Array.from(sheet.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), [tabindex]:not([tabindex="-1"])'));
+      if (items.length === 0) {
+        event.preventDefault();
+        sheet.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === sheet)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [closeMoreSheet, moreOpen]);
+
+  const secondaryActive = secondaryNav.some(({ to }) => pathname === to || pathname.startsWith(`${to}/`));
+
+  const preload = (to: string) => {
+    prefetchAdminPage(queryClient, to);
+  };
+
+  return (
+    <section className={hasUnifiedSidebar ? "lux-admin-layout is-shell-managed" : "lux-admin-layout"}>
+      {!hasUnifiedSidebar ? (
+        <aside className="lux-admin-sidebar" aria-label="管理员导航">
+          <div className="lux-admin-sidebar-heading">
+            <span className="lux-admin-badge"><ShieldCheck size={16} /></span>
+            <div><strong>Lux 控制台</strong><small>服务器管理</small></div>
+          </div>
+          <nav className="lux-admin-nav">
+            {adminNav.map(({ to, label, icon: Icon, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={adminNavClass}
+                onPointerEnter={() => preload(to)}
+                onFocus={() => preload(to)}
+                onPointerDown={() => preload(to)}
+              >
+                <Icon size={17} strokeWidth={1.8} /><span>{label}</span>
+              </NavLink>
+            ))}
+          </nav>
+        </aside>
+      ) : null}
+      <div className="lux-admin-content">
+        {hasUnifiedSidebar ? (
+          <nav className="lux-admin-subnav" aria-label="管理员导航">
+            {adminNav.map(({ to, label, icon: Icon, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={adminSubnavClass}
+                onPointerEnter={() => preload(to)}
+                onFocus={() => preload(to)}
+                onPointerDown={() => preload(to)}
+              >
+                <Icon size={15} strokeWidth={1.85} aria-hidden="true" />
+                <span>{label}</span>
+              </NavLink>
+            ))}
+          </nav>
+        ) : null}
+        <Suspense fallback={<AdminPageSkeleton />}>
+          <Outlet />
+        </Suspense>
+      </div>
+      <nav className="lux-admin-tabbar" aria-label="管理员导航（手机）">
+        {primaryNav.map(({ to, label, icon: Icon, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={tabClass}
+            onPointerDown={() => preload(to)}
+          >
+            <Icon size={21} strokeWidth={1.8} /><span>{label}</span>
+          </NavLink>
+        ))}
+        <button
+          ref={moreButtonRef}
+          type="button"
+          className={`lux-admin-tab lux-admin-tab-more${moreOpen || secondaryActive ? " is-active" : ""}`}
+          aria-expanded={moreOpen}
+          aria-controls="lux-admin-more-sheet"
+          aria-haspopup="dialog"
+          onClick={() => setMoreOpen((open) => !open)}
+        >
+          <MoreHorizontal size={21} strokeWidth={1.8} /><span>更多</span>
+        </button>
+      </nav>
+      {moreOpen ? (
+        <>
+          <div className="lux-admin-more-scrim" role="presentation" onClick={() => closeMoreSheet(true)} />
+          <div
+            ref={moreSheetRef}
+            id="lux-admin-more-sheet"
+            className="lux-admin-more-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lux-admin-more-sheet-title"
+            tabIndex={-1}
+          >
+            <span className="lux-admin-more-grab" aria-hidden="true" />
+            <h2 id="lux-admin-more-sheet-title">更多管理</h2>
+            <div className="lux-admin-more-grid">
+              {secondaryNav.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  className={({ isActive }) => (isActive ? "lux-admin-more-item is-active" : "lux-admin-more-item")}
+                  onPointerDown={() => preload(to)}
+                >
+                  <Icon size={22} strokeWidth={1.8} /><span>{label}</span>
+                </NavLink>
+              ))}
+            </div>
+          </div>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+function AdminPageSkeleton() {
+  return (
+    <div className="lux-admin-page-skeleton" role="status" aria-busy="true" aria-label="正在加载管理页面">
+      <span className="lux-skeleton-line lux-admin-page-skeleton-title" aria-hidden="true" />
+      <span className="lux-skeleton-line lux-admin-page-skeleton-description" aria-hidden="true" />
+      <div className="lux-skeleton-row lux-admin-page-skeleton-content" aria-hidden="true" />
+    </div>
+  );
+}
+
+function tabClass({ isActive }: { isActive: boolean }) {
+  return isActive ? "lux-admin-tab is-active" : "lux-admin-tab";
+}
+
+function adminNavClass({ isActive }: { isActive: boolean }) {
+  return isActive ? "lux-admin-nav-link is-active" : "lux-admin-nav-link";
+}
+
+function adminSubnavClass({ isActive }: { isActive: boolean }) {
+  return isActive ? "lux-admin-subnav-link is-active" : "lux-admin-subnav-link";
+}

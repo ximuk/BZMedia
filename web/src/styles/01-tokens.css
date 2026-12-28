@@ -1,0 +1,163 @@
+/* Core design tokens for dark default, light theme, and accent presets.
+ * Aligned 1:1 with Lux × Apple Podcasts × Apple System Settings v3. */
+
+@property --lux-hero-tint-top { syntax: "<color>"; inherits: true; initial-value: #000000; }
+@property --lux-hero-tint-bottom { syntax: "<color>"; inherits: true; initial-value: #000000; }
+@property --lux-hero-tint-glow { syntax: "<color>"; inherits: true; initial-value: #000000; }
+
+:root {
+  --lux-serif-font-family: "Lux Libre Bodoni", "New York", "Songti SC", "STSong", "SimSun", serif;
+  --lux-editorial-font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Segoe UI", sans-serif;
+  --lux-media-title-font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Segoe UI", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Helvetica Neue", "Segoe UI", sans-serif;
+  color: #f5f5f7;
+  background: #000000;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  --lux-bg: #000000;
+  --lux-hero-tint-top: #000000;
+  --lux-hero-tint-bottom: #000000;
+  --lux-hero-tint-glow: #000000;
+  --lux-surface: rgba(28, 28, 30, 0.82);
+  --lux-surface-strong: #1c1c1e;
+  --lux-line: rgba(255, 255, 255, 0.16);
+  --lux-line-soft: rgba(255, 255, 255, 0.1);
+  --lux-text: #f5f5f7;
+  --lux-muted: rgba(235, 235, 245, 0.68);
+  --lux-subtle: rgba(235, 235, 245, 0.48);
+  --lux-silver-accent: #e5e7eb;
+  --lux-silver-foreground: #111318;
+  --lux-podcast-accent: #bf5af2;
+  --lux-podcast-foreground: #12081a;
+  --lux-accent: var(--lux-silver-accent);
+  --lux-accent-foreground: var(--lux-silver-foreground);
+  --lux-accent-soft: color-mix(in srgb, var(--lux-accent) 16%, transparent);
+  --lux-avatar-fg: #ffffff;
+  --lux-avatar-bg-start: color-mix(in srgb, var(--lux-accent) 34%, #26262e);
+  --lux-avatar-bg-end: color-mix(in srgb, var(--lux-accent) 18%, #18181f);
+  --lux-bg-pill: rgba(118, 118, 128, 0.24);
+  --lux-bg-pill-hover: rgba(118, 118, 128, 0.34);
+  --lux-focus-ring: #ffffff;
+  --lux-status-danger: #ff6961;
+  --lux-status-success: #30d158;
+  --lux-status-warning: #ff9f0a;
+  --lux-status-active: #bf5af2;
+  --lux-status-info: #0a84ff;
+  --lux-danger: var(--lux-status-danger);
+  --lux-success: var(--lux-status-success);
+  --lux-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --lux-header-height: 52px;
+  --lux-topbar-height: 52px;
+  --lux-page-top: 64px;
+  --lux-control-padding-x: 12px;
+  --lux-button-padding-x: 18px;
+  --lux-button-height-large: 46px;
+  --lux-button-height: 38px;
+  --lux-button-height-compact: 32px;
+  --lux-button-height-touch: 44px;
+  --lux-card-copy-padding: 8px 2px 0;
+  --lux-card-rail-padding: 12px 0 8px;
+  --lux-panel-padding: 18px;
+  --lux-dialog-header-padding: 18px 22px 14px;
+  --lux-dialog-content-padding: 18px 22px 22px;
+  /* Semantic theme surface, input, and elevation tokens */
+  --lux-surface-tint: rgba(255, 255, 255, 0.045);
+  --lux-surface-tint-strong: rgba(255, 255, 255, 0.085);
+  --lux-surface-hover: rgba(255, 255, 255, 0.08);
+  --lux-surface-elevated: rgba(28, 28, 30, 0.96);
+  --lux-input-bg: rgba(118, 118, 128, 0.22);
+  --lux-shadow-floating: 0 18px 44px rgba(0, 0, 0, 0.56);
+  --lux-shadow-dialog: 0 28px 84px rgba(0, 0, 0, 0.72);
+  --lux-poster-shadow: 0 8px 24px rgba(0, 0, 0, 0.48);
+  --lux-poster-shadow-hover: 0 18px 40px rgba(0, 0, 0, 0.68);
+  --lux-poster-ring: rgba(255, 255, 255, 0.1);
+  --lux-cta-bg: #d6dae8;
+  --lux-cta-fg: #111216;
+  /* Dual-canvas Apple Podcasts editorial & Apple System Settings grouped tokens */
+  --lux-canvas-editorial: #000000;
+  --lux-canvas-grouped: #000000;
+  --lux-canvas-card: #1c1c1e;
+  --lux-canvas-card-elevated: #2c2c2e;
+  --lux-surface-raised: #2c2c2e;
+  --lux-sidebar-width: 248px;
+  --lux-sidebar-bg: rgba(20, 20, 22, 0.88);
+  --lux-glass-surface: rgba(24, 24, 28, 0.76);
+  --lux-glass-surface-strong: rgba(28, 28, 32, 0.9);
+  --lux-glass-border: rgba(255, 255, 255, 0.12);
+  --lux-hairline: rgba(255, 255, 255, 0.095);
+  --lux-border: var(--lux-hairline);
+  --lux-radius-sm: 8px;
+  --lux-radius-md: 12px;
+  --lux-radius-group: 14px;
+  --lux-radius-lg: 15px;
+  --lux-radius-xl: 20px;
+  --lux-radius-pill: 999px;
+}
+
+html[data-lux-theme="light"] {
+  color-scheme: light;
+  --lux-bg: #ffffff;
+  --lux-hero-tint-top: #ffffff;
+  --lux-hero-tint-bottom: #ffffff;
+  --lux-hero-tint-glow: #ffffff;
+  --lux-surface: rgba(255, 255, 255, 0.92);
+  --lux-surface-strong: #ffffff;
+  --lux-line: rgba(0, 0, 0, 0.16);
+  --lux-line-soft: rgba(0, 0, 0, 0.09);
+  --lux-text: #1c1c1e;
+  --lux-muted: #515156;
+  --lux-subtle: #6e6e73;
+  --lux-silver-accent: #2c2f36;
+  --lux-silver-foreground: #ffffff;
+  --lux-podcast-accent: #872ec4;
+  --lux-podcast-foreground: #ffffff;
+  --lux-accent-soft: color-mix(in srgb, var(--lux-accent) 12%, transparent);
+  --lux-avatar-fg: #ffffff;
+  --lux-avatar-bg-start: color-mix(in srgb, var(--lux-accent) 40%, #24242c);
+  --lux-avatar-bg-end: color-mix(in srgb, var(--lux-accent) 22%, #18181f);
+  --lux-bg-pill: rgba(118, 118, 128, 0.12);
+  --lux-bg-pill-hover: rgba(118, 118, 128, 0.2);
+  --lux-focus-ring: #1d1d1f;
+  --lux-status-danger: #c62828;
+  --lux-status-success: #1b7a32;
+  --lux-status-warning: #a15800;
+  --lux-status-active: #872ec4;
+  --lux-status-info: #0066cc;
+  --lux-surface-tint: rgba(0, 0, 0, 0.032);
+  --lux-surface-tint-strong: rgba(0, 0, 0, 0.058);
+  --lux-surface-hover: rgba(0, 0, 0, 0.055);
+  --lux-surface-elevated: rgba(255, 255, 255, 0.98);
+  --lux-input-bg: rgba(118, 118, 128, 0.1);
+  --lux-shadow-floating: 0 18px 44px rgba(0, 0, 0, 0.14);
+  --lux-shadow-dialog: 0 28px 80px rgba(0, 0, 0, 0.18);
+  --lux-poster-shadow: 0 6px 20px rgba(0, 0, 0, 0.09), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --lux-poster-shadow-hover: 0 14px 32px rgba(0, 0, 0, 0.16), 0 2px 8px rgba(0, 0, 0, 0.07);
+  --lux-poster-ring: rgba(0, 0, 0, 0.07);
+  --lux-cta-bg: #2f3142;
+  --lux-cta-fg: #ffffff;
+  --lux-canvas-editorial: #ffffff;
+  --lux-canvas-grouped: #f2f2f7;
+  --lux-canvas-card: #ffffff;
+  --lux-canvas-card-elevated: #ffffff;
+  --lux-surface-raised: #ffffff;
+  --lux-sidebar-bg: rgba(247, 247, 249, 0.88);
+  --lux-glass-surface: rgba(255, 255, 255, 0.8);
+  --lux-glass-surface-strong: rgba(255, 255, 255, 0.92);
+  --lux-glass-border: rgba(0, 0, 0, 0.09);
+  --lux-hairline: rgba(0, 0, 0, 0.08);
+  --lux-border: var(--lux-hairline);
+}
+
+html[data-lux-accent="silver"] { --lux-accent: var(--lux-silver-accent); --lux-accent-foreground: var(--lux-silver-foreground); }
+
+html[data-lux-accent="podcast"] { --lux-accent: var(--lux-podcast-accent); --lux-accent-foreground: var(--lux-podcast-foreground); }
+
+html[data-lux-accent="berry"] { --lux-accent: #d247bf; --lux-accent-foreground: #fff; }
+
+html[data-lux-accent="ocean"] { --lux-accent: #4f8cff; --lux-accent-foreground: #fff; }
+
+html[data-lux-accent="amber"] { --lux-accent: #d99a47; --lux-accent-foreground: #fff; }
+
+html[data-lux-accent="mint"] { --lux-accent: #54c59b; --lux-accent-foreground: #fff; }

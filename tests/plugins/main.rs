@@ -1,0 +1,13 @@
+mod danmaku;
+mod danmaku_api;
+mod danmaku_config;
+mod danmaku_config_api;
+mod danmaku_manual_api;
+mod ip_location_plugins;
+mod media_info_config;
+mod media_info_config_api;
+mod platform_v2;
+mod plugin_protocol;
+mod plugin_runtime;
+mod plugins;
+mod ratings_sync;

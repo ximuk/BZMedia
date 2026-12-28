@@ -1,24 +1,27 @@
-import { StrictMode } from 'react';
-import { createRoot } from 'react-dom/client';
-import './design/tokens.css';
-import './design/tokens-themes.css';
-import './design/app.css';
-import './design/home.css';
-import './design/library.css';
-import './design/favorites.css';
-import './design/history.css';
-import './design/search.css';
-import './design/admin.css';
-import './design/login.css';
-import './design/comp-topbar.css';
-import './design/comp-page-head.css';
-import './design/comp-media-card.css';
-import './design/web.css';
-import './design/lux-layout.css';
-import './design/player.css';
-import { ThemeProvider } from './theme';
-import App from './App';
+import { QueryClientProvider } from "@tanstack/react-query";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter } from "react-router-dom";
+import { App } from "./app/App";
+import { createAppQueryClient } from "./app/query-client";
+import { LuxConfirmProvider } from "./components/ui";
+import "./react.css";
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode><ThemeProvider><App /></ThemeProvider></StrictMode>,
+const root = document.getElementById("root");
+if (!root) {
+  throw new Error("Lux Web root element is missing");
+}
+
+const queryClient = createAppQueryClient();
+
+createRoot(root).render(
+  <StrictMode>
+    <QueryClientProvider client={queryClient}>
+      <LuxConfirmProvider>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </LuxConfirmProvider>
+    </QueryClientProvider>
+  </StrictMode>,
 );

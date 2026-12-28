@@ -1,16 +1,55 @@
 /target/
-/config.toml
-/media/
-/data/
 /output/
-*.log
-*.tsbuildinfo
+/dist/
+/.playwright-cli/
 /web/node_modules/
 /web/dist/
-/temp/
-
-# 编辑器与系统文件
+/.env
+/.env.*
+!/.env.example
+/config/
+/media/
+/data/
+/postgres-data/
+/logs/
+/compose.override.yaml
+/compose.override.yml
+/compose.local.yaml
+/compose.local.yml
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.pem
+*.key
 .DS_Store
-Thumbs.db
-.idea/
-.vscode/
+
+# Python bytecode from the repository scripts and tools
+__pycache__/
+*.pyc
+
+# Local tool caches and build artifacts (never part of a commit)
+/.pnpm-store/
+/.pnpm/
+/.vite/
+/.tscli/
+/.cache/
+/.playwright-browsers/
+/.rustc_info.json
+/debug/
+
+# Local-only design drafts and visual QA artifacts
+/posters/
+/.tmp/
+/design-qa.md
+/Lux-开发规格与分步实施计划.md
+/docs/LUX-FRONTEND-SPEC.md
+/docs/LUX-MEDIA-MATCHING-SPEC.md
+/docs/*-PLAN.md
+/docs/*-PROPOSAL.md
+/docs/LUX-DATA-PATH-*.md
+/docs/STAGE-*-GATE-REVIEW-*.md
+
+# Web 播放兼容性矩阵本地产物（样本与报告从不提交）
+/scripts/playback-matrix/samples/
+/scripts/playback-matrix/reports/

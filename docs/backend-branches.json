@@ -1,0 +1,36 @@
+{
+  "files": [
+    {
+      "path": "src/config/database.rs",
+      "count": 2,
+      "note": "configuration to backend enum mapping"
+    },
+    {
+      "path": "src/storage/filesystem.rs",
+      "count": 1,
+      "note": "filesystem entry SQL uses backend-specific conflict targets"
+    },
+    {
+      "path": "src/storage/jobs/scan/manifest/diff.rs",
+      "count": 1,
+      "note": "manifest diff SQL differs per backend"
+    },
+    {
+      "path": "src/storage/jobs/scan/manifest/discovery/checkpoint.rs",
+      "count": 2,
+      "note": "manifest checkpoint SQL differs per backend"
+    },
+    {
+      "path": "src/storage/repository.rs",
+      "count": 2,
+      "note": "core connection, migrations, write transactions and query helpers; two domains moved out in W6, count reduced from 64"
+    },
+    {
+      "path": "src/storage/sql_query_benchmarks.rs",
+      "count": 2,
+      "note": "benchmark harness comparing both dialects"
+    }
+  ],
+  "total": 10,
+  "rule": "New code must not add DatabaseBackend:: branches. Growing an existing file requires editing this manifest in the same commit, which documents the reason in review."
+}
